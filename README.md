@@ -15,7 +15,8 @@ Lecteur IPTV pour téléphone Android et Android TV (Android 7 ou plus récent).
 - Cache d'images limité (300 Mo par défaut, 100 Mo ou 1 Go au choix) : les moins utilisées partent en premier
 - Lecture HLS, DASH, MPEG-TS, MP4, MKV ; choix du son et des sous-titres ; format d'image
 - Enregistrement en arrière-plan : HLS (y compris AES-128 et son séparé), MPEG-TS, MP4, MKV
-- Stockage interne, carte SD ou clé USB ; copie vers la galerie vidéo
+- Stockage interne, carte SD, clé ou disque USB ; déplacement d'un stockage à l'autre
+- Partage : conversion MP4 sans perte (FFmpeg), feuille de partage Android, page Wi-Fi avec QR code, copie vers la galerie vidéo
 
 Non pris en charge : flux protégés par DRM, enregistrement DASH, liens YouTube / Dailymotion / Twitch, RTMP / RTSP / UDP.
 
@@ -35,7 +36,7 @@ Dans la liste : appui long sur OK (ou touche Menu) pour enregistrer ou ajouter a
 - `app/src/main/java/fr/moniptv/core` : playlists, pays, enregistreur (Java pur, testable sur PC)
 - `app/src/main/java/fr/moniptv` : écrans, lecteur, service d'enregistrement
 - `exoplayer/` : ExoPlayer 2.11.8, non modifié (Google, licence Apache 2.0)
-- `native/` : décodeurs audio FFmpeg 4.2, script de compilation et essais ; les bibliothèques compilées sont dans `app/src/main/lib/`
+- `native/` : décodeurs audio et conversion MP4 FFmpeg 4.2, script de compilation et essais ; les bibliothèques compilées sont dans `app/src/main/lib/`
 - `tools/`, `apistubs/`, `stubs/` : outils et déclarations utilisés seulement à la compilation
 - `tests/` : `ParserTest`, `RecorderTest` avec `server.py`
 

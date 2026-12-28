@@ -55,23 +55,70 @@ public final class Recording {
         try { return s == null ? 0 : Long.parseLong(s); } catch (NumberFormatException e) { return 0; }
     }
 
-    /** Folders usable for recordings: internal memory first, then SD cards and USB drives. */
-    public static List<File> volumes(Context c) {
+    /** Folders that can hold recordings and are reachable now. Reads the disk. */
+    private static List<File> volumes(Context c) {
         List<File> l = new ArrayList<>();
-        for (File f : c.getExternalFilesDirs("Enregistrements")) if (f != null && (f.isDirectory() || f.mkdirs())) l.add(f);
-        if (l.isEmpty()) {
-            File f = new File(c.getFilesDir(), "Enregistrements");
-            f.mkdirs();
-            l.add(f);
-        }
+        for (Places.Place p : Places.all(c)) if (!p.locked) l.add(p.dir);
         return l;
     }
 
+    /** The chosen folder, or internal memory when its drive is not there. */
     public static File target(Context c) {
         List<File> v = volumes(c);
-        String wanted = App.me.library.prefs().getString("volume", "");
-        for (File f : v) if (f.getPath().equals(wanted)) return f;
+        for (File f : v) if (f.getPath().equals(wanted())) return f;
         return v.get(0);
+    }
+
+    static String wanted() { return App.me.library.prefs().getString("volume", ""); }
+
+    /** Null when unknown. The name is compared, never used as a path. */
+    static Recording byId(Context c, String id) {
+        for (File v : volumes(c)) {
+            File[] dirs = v.listFiles();
+            if (dirs != null) for (File d : dirs) if (d.getName().equals(id) && d.isDirectory()) return read(d);
+        }
+        return null;
+    }
+
+    /** Copies to another drive, checks the sizes, then deletes the original. */
+    void move(File to, Remux.Progress p) throws IOException {
+        File target = new File(to, dir.getName());
+        if (!target.mkdirs()) throw new IOException("Écriture impossible sur ce support");
+        File[] files = dir.listFiles();
+        if (files == null) throw new IOException("Enregistrement introuvable");
+        long total = 0, done = 0;
+        for (File f : files) total += f.length();
+        Uri before = playUri();
+        try {
+            if (to.getUsableSpace() < total + 100_000_000) throw new IOException("Pas assez de place sur ce support");
+            byte[] b = new byte[1 << 17];
+            for (File f : files) {
+                long pending = 0;
+                try (InputStream in = new FileInputStream(f); FileOutputStream out = new FileOutputStream(new File(target, f.getName()))) {
+                    int n;
+                    while ((n = in.read(b)) > 0) {
+                        if (p.cancelled()) throw new IOException("Déplacement annulé");
+                        out.write(b, 0, n);
+                        done += n;
+                        if ((pending += n) > 16_000_000) { out.getFD().sync(); pending = 0; p.on((int) (done * 100 / Math.max(1, total))); }
+                    }
+                    out.getFD().sync();
+                }
+                if (new File(target, f.getName()).length() != f.length()) throw new IOException("Copie incomplète");
+            }
+        } catch (IOException e) {
+            File[] l = target.listFiles();
+            if (l != null) for (File f : l) f.delete();
+            target.delete();
+            throw e.getMessage() != null && e.getMessage().contains("EFBIG") ? new IOException("Fichier trop gros pour ce support : formate-le en exFAT (FAT32 s'arrête à 4 Go)") : e;
+        }
+        delete();
+        dir = target;
+        Uri after = playUri();
+        if (before != null && after != null) {
+            App.me.library.history.replace(before.toString(), after.toString());
+            App.me.library.history.save();
+        }
     }
 
     /** Newest first. Reads the disk: call it off the main thread. */

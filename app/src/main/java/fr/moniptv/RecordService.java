@@ -65,9 +65,8 @@ public final class RecordService extends Service {
     }
 
     /** minutes 0: until stopped. Returns a message to show. */
-    public static String start(Context c, Channel ch, int minutes) {
+    public static String start(Context c, Channel ch, int minutes, File base) {
         if (byUrl(ch.url) != null) return "Déjà en cours d'enregistrement";
-        File base = Recording.target(c);
         Recording r = new Recording();
         r.title = ch.name;
         r.logo = ch.logo.isEmpty() ? ch.spareLogo : ch.logo;
@@ -93,7 +92,8 @@ public final class RecordService extends Service {
             return "Android a refusé de lancer l'enregistrement";
         }
         changed();
-        return "Enregistrement lancé";
+        String wanted = Recording.wanted();
+        return wanted.isEmpty() || wanted.equals(base.getPath()) ? "Enregistrement lancé" : "Support amovible absent : enregistrement dans la mémoire interne";
     }
 
     private static void changed() { for (Runnable r : new ArrayList<>(LISTENERS)) r.run(); }

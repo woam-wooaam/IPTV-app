@@ -22,14 +22,22 @@ import java.util.Locale;
 final class Exporter {
     private Exporter() {}
 
+    static String mime(String file) {
+        String ext = file.substring(file.lastIndexOf('.') + 1);
+        return ext.equals("ts") ? "video/mp2ts" : ext.equals("mkv") ? "video/x-matroska" : ext.equals("avi") ? "video/avi" : ext.equals("aac") ? "audio/aac" : "video/mp4";
+    }
+
+    /** "Journal 2026-12-28 20h00.mp4" */
+    static String name(Recording r, File f) {
+        String n = r.title.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", " ").replaceAll("\\s+", " ").trim();
+        if (n.length() > 80) n = n.substring(0, 80).trim();
+        return (n.isEmpty() ? "Enregistrement" : n) + " " + new SimpleDateFormat("yyyy-MM-dd HH'h'mm", Locale.ROOT).format(new Date(r.started)) + f.getName().substring(f.getName().lastIndexOf('.'));
+    }
+
     static String copy(Context c, Recording r) throws IOException {
         File first = r.parts("video").get(0);
-        String ext = first.getName().substring(first.getName().lastIndexOf('.') + 1);
-        String mime = ext.equals("ts") ? "video/mp2ts" : ext.equals("mkv") ? "video/x-matroska" : ext.equals("avi") ? "video/avi" : ext.equals("aac") ? "audio/aac" : "video/mp4";
+        String name = name(r, first), mime = mime(name);
         if (mime.startsWith("audio")) throw new IOException("ce contenu est une radio, sans image");
-        String name = r.title.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", " ").trim();
-        if (name.length() > 80) name = name.substring(0, 80);
-        name += " " + new SimpleDateFormat("yyyy-MM-dd HH'h'mm", Locale.ROOT).format(new Date(r.started)) + "." + ext;
         if (Build.VERSION.SDK_INT >= 29) {
             ContentResolver cr = c.getContentResolver();
             ContentValues v = new ContentValues();

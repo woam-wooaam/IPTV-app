@@ -125,3 +125,5 @@ M android/net/ConnectivityManager$NetworkCallback onBlockedStatusChanged (Landro
 M android/content/pm/PackageManager canRequestPackageInstalls ()Z
 F android/content/pm/PackageManager GET_SIGNING_CERTIFICATES I 134217728
 V android/content/pm/PackageInfo signingInfo Landroid/content/pm/SigningInfo;
+M android/os/storage/StorageManager getStorageVolumes ()Ljava/util/List;
+S android/os/Environment isExternalStorageManager ()Z

@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -71,6 +72,7 @@ public final class MainActivity extends Activity {
     private final TextView[] tabs = new TextView[SECTIONS.length];
     private TextView countryButton, groupButton, playlistButton, counter, messageText, messageButton;
     private LinearLayout filters, message;
+    private LinearLayout recordingBar;
     private ProgressBar progress;
     private GridView grid;
     private int rowColumns, posterColumns;
@@ -216,6 +218,11 @@ public final class MainActivity extends Activity {
         filters.addView(countryButton, Ui.lp(0, -2, 1));
         filters.addView(groupButton, Ui.margin(Ui.lp(0, -2, 1), gap, 0, 0, 0));
 
+        recordingBar = Ui.box(this, false);
+        recordingBar.addView(Ui.button(this, "Récupérer par Wi-Fi", R.drawable.ic_wifi, v -> wifi()), Ui.lp(0, -2, 1));
+        recordingBar.addView(Ui.button(this, "Stockage", R.drawable.ic_storage, v -> storage()), Ui.margin(Ui.lp(0, -2, 1), gap, 0, 0, 0));
+        recordingBar.setVisibility(View.GONE);
+
         LinearLayout root = Ui.box(this, !wide);
         root.setBackgroundColor(Ui.BG);
         if (wide) {
@@ -234,6 +241,7 @@ public final class MainActivity extends Activity {
             main.setPadding(dp(16), dp(tv ? 24 : 16), side, 0);
             LinearLayout bar = Ui.box(this, false);
             bar.addView(filters, Ui.lp(0, -2, 2));
+            bar.addView(recordingBar, Ui.lp(0, -2, 2));
             bar.addView(search, Ui.margin(Ui.lp(0, -2, 1), gap, 0, 0, 0));
             main.addView(bar, Ui.lp(-1, -2, 0));
             main.addView(counter, Ui.margin(Ui.lp(-1, -2, 0), dp(4), dp(10), 0, dp(6)));
@@ -254,6 +262,7 @@ public final class MainActivity extends Activity {
             hs.addView(row);
             root.addView(hs, Ui.margin(Ui.lp(-1, -2, 0), 0, dp(10), 0, 0));
             root.addView(filters, Ui.margin(Ui.lp(-1, -2, 0), 0, gap, 0, 0));
+            root.addView(recordingBar, Ui.margin(Ui.lp(-1, -2, 0), 0, gap, 0, 0));
             root.addView(search, Ui.margin(Ui.lp(-1, -2, 0), 0, gap, 0, 0));
             root.addView(counter, Ui.margin(Ui.lp(-1, -2, 0), dp(4), dp(8), 0, dp(4)));
             root.addView(content, Ui.lp(-1, 0, 1));
@@ -346,6 +355,7 @@ public final class MainActivity extends Activity {
         playlistButton.setText(p == null ? "Ajouter une liste" : p.name);
         lib.prefs().edit().putInt("section", section).putString("group", group).apply(); // for the next start
         filters.setVisibility(section == RECORDINGS || section == RESUME ? View.GONE : View.VISIBLE);
+        recordingBar.setVisibility(section == RECORDINGS ? View.VISIBLE : View.GONE);
         countryButton.setText(country.isEmpty() ? "Tous les pays" : country.equals(NONE) ? "Sans pays" : Countries.flag(country) + "  " + Countries.label(country));
         countryButton.setTextColor(country.isEmpty() ? Ui.TEXT : Ui.ACCENT);
         groupButton.setText(group.isEmpty() ? "Toutes catégories" : group.equals(NONE) ? "Sans catégorie" : group);
@@ -443,7 +453,7 @@ public final class MainActivity extends Activity {
                 for (Recording r : l) if (q.isEmpty() || Text.fold(r.title).contains(q)) f.add(r);
                 recordings = f;
                 adapter.notifyDataSetChanged();
-                counter.setText(Text.size(free) + " libres sur le stockage choisi");
+                counter.setText(Text.size(free) + " libres sur le stockage utilisé" + (Recording.wanted().isEmpty() || target.getPath().equals(Recording.wanted()) ? "" : " (support amovible absent : mémoire interne)"));
                 if (f.isEmpty()) say("Aucun enregistrement. Appuie longtemps sur une chaîne, ou utilise le bouton rouge pendant la lecture.", null, null, false);
                 else say(null, null, null, false);
             });
@@ -696,7 +706,8 @@ public final class MainActivity extends Activity {
             RecordService.Job j = RecordService.job(r.dir);
             Ui.Menu m = new Ui.Menu(this, r.title).add("Lire", () -> play(r));
             if (j != null) m.add("Arrêter l'enregistrement", () -> RecordService.stop(j));
-            else m.add("Copier dans la galerie vidéo", () -> export(r)).add("Supprimer", () ->
+            else m.add("Partager", () -> share(r)).add("Envoyer par Wi-Fi vers un téléphone ou un PC", this::wifi).add("Copier dans la galerie vidéo", () -> export(r))
+                    .add("Déplacer vers un autre stockage", () -> move(r)).add("Supprimer", () ->
                     Ui.confirm(this, "Supprimer ?", "« " + r.title + " » sera effacé définitivement.", "Supprimer", () -> App.IO.execute(() -> {
                         r.delete();
                         App.UI.post(this::loadRecordings);
@@ -745,8 +756,16 @@ public final class MainActivity extends Activity {
             App.me.library.prefs().edit().putBoolean("askedNotifications", true).apply();
             a.requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, ASK_NOTIFICATIONS);
         }
-        if (c.type != Channel.LIVE) { Toast.makeText(a, RecordService.start(a, c, 0), Toast.LENGTH_SHORT).show(); return; }
-        Ui.chooseLength(a, c.name, min -> Toast.makeText(a, RecordService.start(a, c, min), Toast.LENGTH_SHORT).show());
+        if (c.type != Channel.LIVE) { begin(a, c, 0); return; }
+        Ui.chooseLength(a, c.name, min -> begin(a, c, min));
+    }
+
+    /** A drive may need seconds to wake up: the main thread must not wait for it. */
+    private static void begin(Activity a, Channel c, int minutes) {
+        App.IO.execute(() -> {
+            File base = Recording.target(App.me);
+            App.UI.post(() -> Toast.makeText(App.me, RecordService.start(App.me, c, minutes, base), Toast.LENGTH_LONG).show());
+        });
     }
 
     @Override public boolean onKeyDown(int code, KeyEvent e) {
@@ -761,22 +780,41 @@ public final class MainActivity extends Activity {
     // ---- Export ----
 
     private void export(Recording r) {
-        if (!r.parts("audio").isEmpty()) {
-            toast("Ce flux a une piste son séparée : il se lit seulement dans l'application.");
-            return;
-        }
         if (r.playUri() == null) { toast("Rien à copier."); return; }
         if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
             toExport = r;
             requestPermissions(new String[] {Manifest.permission.WRITE_EXTERNAL_STORAGE}, ASK_STORAGE);
             return;
         }
-        toast("Copie en cours…");
-        App.IO.execute(() -> {
-            String result;
-            try { result = "Copié dans " + Exporter.copy(getApplicationContext(), r); } catch (IOException | RuntimeException e) { result = "Copie impossible : " + Library.explain(e); }
-            String s = result;
-            App.UI.post(() -> toast(s));
+        Ui.busy(this, "Copie dans la galerie", p -> {
+            Remux.mp4(r, p);
+            return "Copié dans " + Exporter.copy(getApplicationContext(), r);
+        }, s -> { toast(s); refresh(); });
+    }
+
+    private void share(Recording r) {
+        if (r.playUri() == null) { toast("Rien à partager."); return; }
+        Ui.busy(this, "Préparation du partage", p -> ShareProvider.uri(r, Remux.mp4(r, p)).toString(), s -> {
+            refresh();
+            Uri u = Uri.parse(s);
+            Intent i = new Intent(Intent.ACTION_SEND).setType(Exporter.mime(s)).putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            i.setClipData(ClipData.newRawUri(r.title, u)); // gives the read permission to the app that is chosen
+            if (getPackageManager().queryIntentActivities(i, 0).isEmpty() && Ui.isTv(this)) {
+                toast("Aucune application de partage sur cette TV : passe par le Wi-Fi.");
+                wifi();
+                return;
+            }
+            try { startActivity(Intent.createChooser(i, "Partager « " + r.title + " »").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); } catch (ActivityNotFoundException e) { wifi(); }
+        });
+    }
+
+    private void wifi() { startActivity(new Intent(this, WifiShareActivity.class)); }
+
+    private void move(Recording r) {
+        places("Déplacer vers", place -> {
+            if (r.dir.getParentFile().equals(place.dir)) { toast("Déjà à cet endroit."); return; }
+            if (RecordService.isActive(r.dir)) { toast("Enregistrement encore en cours."); return; }
+            Ui.busy(this, "Déplacement", p -> { r.move(place.dir, p); return "Déplacé vers « " + place.label + " »"; }, s -> { toast(s); refresh(); });
         });
     }
 
@@ -926,17 +964,39 @@ public final class MainActivity extends Activity {
     }
 
     private void storage() {
-        List<File> v = Recording.volumes(this);
-        File now = Recording.target(this);
-        Ui.Menu m = new Ui.Menu(this, "Où enregistrer ?");
-        for (int i = 0; i < v.size(); i++) {
-            File f = v.get(i);
-            m.add((f.equals(now) ? "✓  " : "") + (i == 0 ? "Mémoire interne" : "Carte SD ou clé USB " + i) + " (" + Text.size(f.getUsableSpace()) + " libres)", () -> {
-                lib.prefs().edit().putString("volume", f.getPath()).apply();
-                refresh();
+        places("Où enregistrer ?", p -> {
+            lib.prefs().edit().putString("volume", p.dir.getPath()).apply();
+            toast("Prochains enregistrements : " + p.label);
+            refresh();
+        });
+    }
+
+    /** Lets the person choose a drive that can be used now, and explains what to do for the others. */
+    private void places(String title, Ui.Pick<Places.Place> done) {
+        App.IO.execute(() -> {
+            List<Places.Place> l = Places.all(getApplicationContext());
+            File now = Recording.target(getApplicationContext());
+            App.UI.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                Ui.Menu m = new Ui.Menu(this, title);
+                for (Places.Place p : l) m.add((p.dir.equals(now) ? "✓  " : "") + p.label + (p.locked ? " (autorisation nécessaire)" : " (" + Text.size(p.dir.getUsableSpace()) + " libres)"), () -> { if (p.locked) unlock(); else done.on(p); });
+                if (l.size() == 1) m.add("Aucun support amovible trouvé : que faire ?", () -> new AlertDialog.Builder(this).setTitle("Clé USB, disque ou carte SD")
+                        .setMessage("Branche le support, attends quelques secondes, puis rouvre ce menu.\n\nFormate-le en exFAT si tes enregistrements dépassent 4 Go. S'il n'apparaît pas, vérifie dans les réglages de stockage de l'appareil qu'il est reconnu comme stockage amovible.")
+                        .setPositiveButton("Fermer", null).show());
+                m.show();
             });
-        }
-        m.show();
+        });
+    }
+
+    private void unlock() {
+        if (!Places.canAsk()) { toast("Android refuse l'écriture sur ce support. Vérifie qu'il n'est pas protégé, ou formate-le en exFAT."); return; }
+        Ui.confirm(this, "Autoriser le support amovible", "Android demande « l'accès à tous les fichiers » pour écrire sur ce support. Mon IPTV ne s'en sert que pour ses enregistrements, dans le dossier « Mon IPTV ». Active l'autorisation, puis reviens choisir le support.", "Ouvrir les réglages", () -> {
+            for (Intent i : new Intent[] {new Intent("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION", Uri.parse("package:" + getPackageName())), new Intent("android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION"),
+                    new Intent("android.settings.APPLICATION_DETAILS_SETTINGS", Uri.parse("package:" + getPackageName()))}) {
+                try { startActivity(i); return; } catch (ActivityNotFoundException | SecurityException e) { /* next one */ }
+            }
+            toast("Réglage introuvable sur cet appareil.");
+        });
     }
 
     // ---- Previous crash ----

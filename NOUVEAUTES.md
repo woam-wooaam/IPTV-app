@@ -1,4 +1,4 @@
-- Android TV : correction de vidéos pouvant rester en pause au démarrage
-- Deuxième essai automatique avec un autre décodeur quand l'image n'apparaît pas
-- Message clair et informations techniques au lieu d'un écran noir (bouton « i » du lecteur)
-- « Ouvrir avec une autre application » (VLC, par exemple) par appui long
+- Partager un enregistrement vers une autre application, en MP4
+- Récupérer les enregistrements depuis un téléphone ou un PC, par Wi-Fi, avec un QR code
+- Clé USB, disque ou carte SD : choix plus fiable, et déplacement des enregistrements existants
+- Conversion MP4 sans perte, y compris quand le son est séparé de l'image

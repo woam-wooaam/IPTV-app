@@ -63,6 +63,8 @@ import java.util.Locale;
 public final class PlayerActivity extends Activity implements Player.EventListener, VideoListener, TextOutput {
     /** What the previous / next buttons walk through. Set by the caller just before starting. */
     static List<Channel> queue;
+    /** Address being played, or null. */
+    static volatile String playing;
 
     private static final int AUTO = 0, HLS = 1, DASH = 2, FILE = 3;
     private static final String[] FITS = {"Image entière", "Plein écran (rogné)", "Étiré"};
@@ -175,6 +177,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
             resumeAt = isLive() ? 0 : Math.max(0, player.getCurrentPosition());
             player.release();
             player = null;
+            playing = null;
         }
         RecordService.LISTENERS.remove(jobs);
         for (Runnable r : new Runnable[] {hide, retry, steady, tick, picture, check}) App.UI.removeCallbacks(r);
@@ -226,6 +229,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
     private void open() {
         if (player == null) return;
         if (kind == AUTO) kind = guess(channel.url);
+        playing = channel.url;
         AuthHttpDataSource.Factory http = new AuthHttpDataSource.Factory(channel.userAgent != null ? channel.userAgent : Http.USER_AGENT, channel.auth);
         if (channel.referrer != null) http.getDefaultRequestProperties().set("Referer", channel.referrer);
         DataSource.Factory data = new DefaultDataSourceFactory(this, null, http);

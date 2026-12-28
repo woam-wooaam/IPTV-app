@@ -1,0 +1,84 @@
+package fr.moniptv;
+
+import android.content.Context;
+import android.os.Build;
+import android.os.Environment;
+import android.os.storage.StorageManager;
+import android.os.storage.StorageVolume;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Where recordings can be stored: internal memory, SD cards, USB sticks and drives. */
+final class Places {
+    static final class Place {
+        String label;
+        File dir;
+        boolean removable;
+        /** The drive is there, but Android wants a permission first. */
+        boolean locked;
+    }
+
+    private Places() {}
+
+    /** Internal memory first. Reads the disk. */
+    static List<Place> all(Context c) {
+        List<Place> l = new ArrayList<>();
+        List<File> own = new ArrayList<>();
+        for (File f : c.getExternalFilesDirs("Enregistrements")) if (f != null) own.add(f);
+        Place in = new Place();
+        in.label = "Mémoire interne";
+        in.dir = !own.isEmpty() && writable(own.get(0)) ? own.get(0) : new File(c.getFilesDir(), "Enregistrements");
+        in.dir.mkdirs();
+        l.add(in);
+        List<StorageVolume> volumes = ((StorageManager) c.getSystemService(Context.STORAGE_SERVICE)).getStorageVolumes();
+        for (StorageVolume v : volumes) {
+            if (v.isPrimary() || !Environment.MEDIA_MOUNTED.equals(v.getState())) continue;
+            File root = root(v);
+            if (root == null) continue;
+            Place p = new Place();
+            String name = v.getDescription(c);
+            p.label = name == null || name.isEmpty() ? "Support amovible" : name;
+            p.removable = true;
+            // The app's own folder needs no permission; many TV boxes only give it for some drives.
+            for (File f : own) if (inside(f, root) && writable(f)) p.dir = f;
+            if (p.dir == null) {
+                p.dir = new File(root, "Mon IPTV/Enregistrements");
+                p.locked = !writable(p.dir);
+            }
+            l.add(p);
+        }
+        // Devices that do not list the drive above but still give a folder on it.
+        for (int i = 1; i < own.size(); i++) {
+            boolean seen = false;
+            for (Place p : l) if (p.dir.equals(own.get(i)) || p.removable && inside(own.get(i), p.dir.getParentFile().getParentFile())) seen = true;
+            if (seen || !writable(own.get(i))) continue;
+            Place p = new Place();
+            p.label = "Support amovible";
+            p.dir = own.get(i);
+            p.removable = true;
+            l.add(p);
+        }
+        return l;
+    }
+
+    private static File root(StorageVolume v) {
+        if (Build.VERSION.SDK_INT >= 30) return v.getDirectory();
+        try { return new File((String) v.getClass().getMethod("getPath").invoke(v)); } catch (ReflectiveOperationException | RuntimeException e) { return null; }
+    }
+
+    private static boolean inside(File f, File root) { return f.getPath().startsWith(root.getPath() + "/"); }
+
+    /** Really tries: the flags Android gives for drives are not reliable. */
+    static boolean writable(File dir) {
+        if (!dir.isDirectory() && !dir.mkdirs()) return false;
+        try {
+            File t = File.createTempFile("essai", null, dir);
+            return t.delete();
+        } catch (IOException e) { return false; }
+    }
+
+    /** Access to every file, which Android 11 and later ask for on some drives. */
+    static boolean canAsk() { return Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager(); }
+}

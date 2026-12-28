@@ -16,6 +16,7 @@ public class AugmentJar implements Opcodes {
             public void visitEnd(){ for(String[] p:l) switch(p[0]){
               case "F": if(have.contains(p[2]))break; boolean s=p[3].equals("S"); super.visitField(ACC_PUBLIC|ACC_STATIC|ACC_FINAL,p[2],s?"Ljava/lang/String;":"I",null,s?(Object)p[4]:(Object)Integer.valueOf(p[4])).visitEnd(); break;
               case "E": super.visitField(ACC_PUBLIC|ACC_STATIC|ACC_FINAL|ACC_ENUM,p[2],"L"+p[1]+";",null,null).visitEnd(); break;
+              case "S": MethodVisitor sm=super.visitMethod(ACC_PUBLIC|ACC_STATIC,p[2],p[3],null,null); sm.visitCode(); sm.visitInsn(ACONST_NULL); sm.visitInsn(ATHROW); sm.visitMaxs(1,8); sm.visitEnd(); break;
               case "V": super.visitField(ACC_PUBLIC,p[2],p[3],null,null).visitEnd(); break;
               case "N": super.visitInnerClass(p[2],p[1],p[3],ACC_PUBLIC|ACC_STATIC|ACC_FINAL); break;
               case "A": super.visitMethod(ACC_PUBLIC|ACC_ABSTRACT,p[2],p[3],null,null).visitEnd(); break;

@@ -228,6 +228,39 @@ final class Ui {
         }
     }
 
+    interface Work { String run(Remux.Progress p) throws java.io.IOException; }
+
+    /** Long work behind a dialog that can cancel it. done gets the text returned by the work, on the main thread, unless it failed. */
+    static void busy(Activity a, String title, Work work, Pick<String> done) {
+        LinearLayout box = box(a, true);
+        int p = dp(a, 24);
+        box.setPadding(p, p, p, p);
+        android.widget.ProgressBar bar = new android.widget.ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(100);
+        box.addView(bar, lp(-1, -2, 0));
+        java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean();
+        AlertDialog d = new AlertDialog.Builder(a).setTitle(title).setView(box).setNegativeButton("Annuler", null).create();
+        d.setCanceledOnTouchOutside(false);
+        d.setOnDismissListener(x -> stop.set(true));
+        d.show();
+        d.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        App.SLOW.execute(() -> {
+            String r = null, e = null;
+            try {
+                r = work.run(new Remux.Progress() {
+                    @Override public void on(int percent) { App.UI.post(() -> bar.setProgress(percent)); }
+                    @Override public boolean cancelled() { return stop.get(); }
+                });
+            } catch (java.io.IOException | RuntimeException x) { e = Library.explain(x); }
+            String result = r, problem = e;
+            App.UI.post(() -> {
+                if (!a.isDestroyed() && d.isShowing()) d.dismiss();
+                if (problem != null) android.widget.Toast.makeText(App.me, problem, android.widget.Toast.LENGTH_LONG).show();
+                else if (!a.isDestroyed()) done.on(result);
+            });
+        });
+    }
+
     static void confirm(Activity a, String title, String message, String yes, Runnable r) {
         new AlertDialog.Builder(a).setTitle(title).setMessage(message).setPositiveButton(yes, (d, w) -> r.run()).setNegativeButton("Annuler", null).show();
     }
