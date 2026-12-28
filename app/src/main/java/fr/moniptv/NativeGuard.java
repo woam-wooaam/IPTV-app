@@ -13,7 +13,7 @@ import java.nio.charset.StandardCharsets;
  * The choice is kept from one version to the next, until SINCE is raised once the cause is fixed.
  */
 final class NativeGuard {
-    static final String SOUND = "sound", PICTURE = "picture", SURFACE = "surface";
+    static final String SOUND = "sound", PICTURE = "picture", SURFACE = "surface", ENGINE = "engine";
 
     /** Crashes seen by older versions no longer count. */
     private static final int SINCE = 12;
@@ -73,6 +73,7 @@ final class NativeGuard {
         if (!sound && !report.contains("boot-framework") && !report.contains("libhwui.so") && !report.contains("libgui.so")) sound = true;
         int v = Updater.installed(App.me).versionCode;
         android.content.SharedPreferences.Editor e = App.state().edit();
+        if (avoided(SURFACE)) e.putInt(ENGINE, v); // the fallback display did not help: another player
         if (sound) e.putInt(SOUND, v);
         if (picture) e.putInt(PICTURE, v).putInt(SURFACE, v);
         e.commit();

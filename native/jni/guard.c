@@ -5,6 +5,7 @@
 #include <signal.h>
 #include <stdint.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <ucontext.h>
 #include <unistd.h>
 
@@ -84,6 +85,10 @@ static void crashed(int sig, siginfo_t *info, void *context) {
       put(fd, s);
       put(fd, ", adresse ");
       hex(fd, (uintptr_t) info->si_addr);
+      char thread[17] = {0};
+      prctl(PR_GET_NAME, thread, 0, 0, 0);
+      put(fd, ", fil ");
+      put(fd, thread);
       put(fd, "\n");
 #if defined(__aarch64__)
       pc = u->uc_mcontext.pc;

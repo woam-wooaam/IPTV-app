@@ -107,7 +107,6 @@ public final class MainActivity extends Activity {
         }
         if (getIntent().getBooleanExtra("recordings", false)) section = RECORDINGS;
         build();
-        showCrash();
         if (b == null) Updater.check(this, false);
     }
 
@@ -673,13 +672,11 @@ public final class MainActivity extends Activity {
     private void resume(Channel c, boolean restart) {
         List<Channel> q = Collections.singletonList(c);
         if (c.show != null) for (Channel s : lib.shows) if (s.url.equals(c.show) && s.episodes.contains(c)) { q = s.episodes; break; }
-        PlayerActivity.queue = q;
-        startActivity(new Intent(this, PlayerActivity.class).putExtra("index", q.indexOf(c)).putExtra("restart", restart));
+        Players.open(this, q, q.indexOf(c), restart);
     }
 
     private void playNow(int i) {
-        PlayerActivity.queue = shown;
-        startActivity(new Intent(this, PlayerActivity.class).putExtra("index", i));
+        Players.open(this, shown, i, false);
     }
 
     private void page(Channel c) {
@@ -700,8 +697,7 @@ public final class MainActivity extends Activity {
         c.name = r.title;
         c.url = u.toString();
         c.logo = r.logo;
-        PlayerActivity.queue = Collections.singletonList(c);
-        a.startActivity(new Intent(a, PlayerActivity.class).putExtra("index", 0));
+        Players.open(a, Collections.singletonList(c), 0, false);
     }
 
     private void menu(int i) {
@@ -741,17 +737,11 @@ public final class MainActivity extends Activity {
             return;
         }
         m.add("Lire", () -> playNow(i));
-        m.add("Ouvrir avec une autre application", () -> elsewhere(c));
+        m.add("Ouvrir avec une autre application", () -> Players.elsewhere(this, c));
         if (j != null) m.add("Arrêter l'enregistrement", () -> RecordService.stop(j));
         else m.add("Enregistrer", () -> record(this, c));
         m.add(lib.isFavorite(c) ? "Retirer des favoris" : "Ajouter aux favoris", () -> { lib.toggleFavorite(c); refresh(); });
         m.show();
-    }
-
-    private void elsewhere(Channel c) {
-        try {
-            startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(c.url), "video/*"), c.name));
-        } catch (ActivityNotFoundException e) { toast("Aucun autre lecteur vidéo sur cet appareil."); }
     }
 
     /** Also used by the player. */
@@ -865,6 +855,8 @@ public final class MainActivity extends Activity {
         m.add("Fiches films et séries (clé TMDB)", () -> DetailActivity.askKey(this, () -> { }));
         m.add("Stockage des enregistrements", this::storage);
         m.add("Réception depuis un téléphone", () -> TvLink.settings(this));
+        m.add("Lecteur vidéo", () -> Players.choose(this));
+        m.add("Diagnostic", this::diagnosis);
         m.add("Rechercher une mise à jour (version " + Updater.installed(this).versionName + ")", () -> Updater.check(this, true));
         m.show();
     }
@@ -1022,22 +1014,37 @@ public final class MainActivity extends Activity {
 
     // ---- Previous crash ----
 
-    private void showCrash() {
+    private static boolean showing;
+
+    /** On whichever screen comes back first. The report stays until it has been closed by hand. */
+    static void showCrash(Activity a) {
         File f = App.me.crashFile();
-        if (!f.exists()) return;
+        if (showing || !f.exists()) return;
         String s;
-        try (InputStream in = new FileInputStream(f)) {
-            s = new String(fr.moniptv.core.Http.readAll(in, 200_000), "UTF-8");
-        } catch (IOException e) { return; } finally { f.delete(); }
+        try (InputStream in = new FileInputStream(f)) { s = new String(fr.moniptv.core.Http.readAll(in, 200_000), "UTF-8"); } catch (IOException e) { return; }
+        showing = true;
+        report(a, "L'application s'est fermée toute seule", s, f::delete);
+    }
+
+    /** Small text, so that one photo of the screen holds everything. */
+    private static void report(Activity a, String title, String s, Runnable closed) {
         String log = s.length() > 6000 ? s.substring(0, 6000) : s;
-        // Small text, so that one photo of the screen holds everything.
-        TextView t = Ui.text(this, log, 13, Ui.TEXT, false);
-        t.setPadding(dp(24), dp(8), dp(24), 0);
-        ScrollView report = new ScrollView(this);
-        report.addView(t);
-        new AlertDialog.Builder(this).setTitle("L'application s'est fermée toute seule").setView(report)
+        TextView t = Ui.text(a, log, 12, Ui.TEXT, false);
+        t.setPadding(Ui.dp(a, 24), Ui.dp(a, 8), Ui.dp(a, 24), 0);
+        ScrollView scroll = new ScrollView(a);
+        scroll.addView(t);
+        new AlertDialog.Builder(a).setTitle(title).setView(scroll).setCancelable(false)
                 .setPositiveButton("Partager", (d, w) -> {
-                    try { startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, log), "Partager l'erreur")); } catch (ActivityNotFoundException ignored) { }
-                }).setNegativeButton("Fermer", null).show();
+                    closed.run();
+                    try { a.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, log), "Partager l'erreur")); } catch (ActivityNotFoundException ignored) { }
+                }).setNegativeButton("Fermer", (d, w) -> closed.run()).setOnDismissListener(d -> showing = false).show();
+    }
+
+    private void diagnosis() {
+        toast("Lecture du journal…");
+        App.IO.execute(() -> {
+            String s = App.diagnosis();
+            App.UI.post(() -> { if (!isFinishing() && !isDestroyed()) report(this, "Diagnostic", s, () -> { }); });
+        });
     }
 }

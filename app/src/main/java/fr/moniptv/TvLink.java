@@ -138,7 +138,7 @@ final class TvLink {
             r.dir = to;
             App.UI.post(() -> {
                 for (Runnable l : new ArrayList<>(RecordService.LISTENERS)) l.run();
-                if (screen == null || screen.isFinishing() || screen instanceof PlayerActivity) { toast("Reçu : " + r.title); return; }
+                if (screen == null || screen.isFinishing() || PlayerActivity.playing != null) { toast("Reçu : " + r.title); return; }
                 Activity a = screen;
                 new AlertDialog.Builder(a).setTitle("Enregistrement reçu").setMessage("« " + r.title + " » (" + Text.size(r.bytes) + "), envoyé par " + f.from + ".")
                         .setPositiveButton("Lire", (d, w) -> MainActivity.play(a, r)).setNegativeButton("Plus tard", null).show();

@@ -1,3 +1,3 @@
-- Envoyer des enregistrements du téléphone vers la TV : la TV est trouvée toute seule, il suffit d'accepter une fois
-- L'envoi reprend où il s'est arrêté après une coupure
-- Shield : l'affichage de secours reste actif après une mise à jour
+- Second lecteur vidéo, celui d'Android, utilisé automatiquement si le lecteur complet plante
+- Choix du lecteur : menu des listes, « Lecteur vidéo »
+- « Diagnostic » dans le même menu : rapport de plantage consultable à tout moment

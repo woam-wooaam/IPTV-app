@@ -45,8 +45,11 @@ public final class App extends Application {
             if (before != null) before.uncaughtException(t, e);
         });
         String end = crashFile().exists() ? null : suddenEnd();
-        if (end == null) end = carryOver();
-        if (end != null) try (PrintWriter w = new PrintWriter(new FileOutputStream(crashFile()))) { w.println(end); } catch (java.io.IOException ignored) { }
+        carryOver();
+        if (end != null) try (PrintWriter w = new PrintWriter(new FileOutputStream(crashFile()))) {
+            w.println(end);
+            state().edit().putString("lastReport", end).commit();
+        } catch (java.io.IOException ignored) { }
         watchScreens();
         library = new Library(this);
         com.google.android.exoplayer2.ext.ffmpeg.FfmpegLibrary.setLibraries("ffmpeg");
@@ -75,7 +78,7 @@ public final class App extends Application {
             private int shown;
             @Override public void onActivityStarted(Activity a) {
                 shown++;
-                if (a instanceof PlayerActivity) STEPS.setLength(0);
+                if (a instanceof PlayerActivity || a instanceof SimplePlayerActivity) STEPS.setLength(0);
                 state().edit().putString("doing", a.getClass().getSimpleName()).putInt("version", Updater.installed(me).versionCode).commit();
             }
             @Override public void onActivityStopped(Activity a) {
@@ -84,7 +87,10 @@ public final class App extends Application {
                 TvLink.screen(null);
             }
             @Override public void onActivityCreated(Activity a, Bundle b) { }
-            @Override public void onActivityResumed(Activity a) { TvLink.screen(a); }
+            @Override public void onActivityResumed(Activity a) {
+                TvLink.screen(a);
+                if (!(a instanceof PlayerActivity || a instanceof SimplePlayerActivity)) MainActivity.showCrash(a);
+            }
             @Override public void onActivityPaused(Activity a) { }
             @Override public void onActivitySaveInstanceState(Activity a, Bundle b) { }
             @Override public void onActivityDestroyed(Activity a) { }
@@ -113,7 +119,7 @@ public final class App extends Application {
             String trace = NativeGuard.trace();
             if (!trace.isEmpty()) report = (report.isEmpty() ? "" : report.split("\n")[0] + "\n") + trace + (report.contains("libffmpeg.so") && !trace.contains("libffmpeg.so") ? "\nlibffmpeg.so" : "");
         }
-        if (crashed && doing.equals("PlayerActivity")) {
+        if (crashed && doing.endsWith("PlayerActivity")) {
             report = "Étapes : " + state().getString("steps", "aucune") + "\n" + report;
             NativeGuard.avoid(report);
             report += "\n\nMode de secours activé pour le lecteur : réessaie la vidéo.";
@@ -121,13 +127,24 @@ public final class App extends Application {
         return "Mon IPTV " + Updater.installed(this).versionName + ", " + Build.MODEL + ", API " + Build.VERSION.SDK_INT + "\nÉcran : " + doing + "\nRaison : " + why + (report.isEmpty() ? "" : "\n" + report.trim());
     }
 
-    /** Version 1.7.3 crashed in the player on this device: start with the fallback display, and show what the system log still says. */
-    private String carryOver() {
-        if (state().getInt(NativeGuard.PICTURE, 0) != 12 || Updater.installed(this).versionCode == 12) return null;
-        String trace = NativeGuard.trace();
-        NativeGuard.avoid(trace);
-        return trace.isEmpty() ? null : "Plantage de la version 1.7.3, retrouvé dans le journal de l'appareil (" + Build.MODEL + ", API " + Build.VERSION.SDK_INT + ")\n" + trace
-                + "\n\nAffichage de secours activé : essaie une vidéo.";
+    /** The fallback display of versions 1.7.4 to 1.8.1 was not enough on this device: go to the other player at once. */
+    private void carryOver() {
+        if (NativeGuard.avoided(NativeGuard.PICTURE) && state().getInt("version", 0) <= 15 && !NativeGuard.avoided(NativeGuard.ENGINE))
+            state().edit().putInt(NativeGuard.ENGINE, Updater.installed(this).versionCode).commit();
+    }
+
+    /** Everything known about sudden ends, for a photo. Slow: off the main thread. */
+    static String diagnosis() {
+        StringBuilder b = new StringBuilder("Mon IPTV ").append(Updater.installed(me).versionName).append(", ").append(Build.MODEL).append(", API ").append(Build.VERSION.SDK_INT).append(", mémoire ").append(memory());
+        b.append("\nLecteur : ").append(Players.choice()).append(NativeGuard.avoided(NativeGuard.ENGINE) ? ", secours Android" : "").append(NativeGuard.avoided(NativeGuard.SURFACE) ? ", secours affichage" : "").append(NativeGuard.avoided(NativeGuard.SOUND) ? ", secours son" : "");
+        b.append("\nÉtapes : ").append(state().getString("steps", "aucune"));
+        List<ApplicationExitInfo> ends = Build.VERSION.SDK_INT >= 30 ? ((ActivityManager) me.getSystemService(ACTIVITY_SERVICE)).getHistoricalProcessExitReasons(null, 0, 5) : java.util.Collections.<ApplicationExitInfo>emptyList();
+        for (ApplicationExitInfo i : ends)
+            b.append("\n").append(new java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.ROOT).format(new java.util.Date(i.getTimestamp()))).append(" fin ").append(i.getReason()).append(" ").append(i.getDescription() == null ? "" : i.getDescription());
+        String t = NativeGuard.trace(), last = state().getString("lastReport", "");
+        b.append("\n\nJournal : ").append(t.isEmpty() ? "rien" : "\n" + t);
+        if (!last.isEmpty()) b.append("\n\nDernier rapport :\n").append(last);
+        return b.toString();
     }
 
     @Override public void onTrimMemory(int level) {

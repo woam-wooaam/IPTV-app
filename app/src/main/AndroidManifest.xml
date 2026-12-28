@@ -54,6 +54,13 @@
             android:theme="@style/Player" />
 
         <activity
+            android:name=".SimplePlayerActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|colorMode|fontScale|layoutDirection|touchscreen"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Player" />
+
+        <activity
             android:name=".WifiShareActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|colorMode|fontScale|layoutDirection|touchscreen"
             android:exported="false" />

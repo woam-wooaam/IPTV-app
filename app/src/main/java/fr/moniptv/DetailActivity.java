@@ -369,8 +369,7 @@ public final class DetailActivity extends Activity {
     private void play(Channel c, boolean restart) {
         List<Channel> q = series() ? content.episodes : Collections.singletonList(c);
         if (series()) prefs().edit().putString("last:" + content.url, c.url).apply();
-        PlayerActivity.queue = q;
-        startActivity(new Intent(this, PlayerActivity.class).putExtra("index", q.indexOf(c)).putExtra("restart", restart));
+        Players.open(this, q, q.indexOf(c), restart);
     }
 
     // ---- Trailer ----
