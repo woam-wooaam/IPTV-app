@@ -42,7 +42,7 @@ public final class Recording {
     /** How much of the film is here, or -1. */
     public int percent = -1;
 
-    void save() throws IOException {
+    synchronized void save() throws IOException {
         Properties p = new Properties();
         p.setProperty("title", title);
         p.setProperty("logo", logo);
@@ -57,7 +57,16 @@ public final class Recording {
         p.setProperty("country", country);
         p.setProperty("version", version);
         p.setProperty("source", source);
-        try (OutputStream o = new FileOutputStream(new File(dir, "info.properties"))) { p.store(o, null); }
+        // In one step: someone reading at this moment, or a power cut, must never find half of it.
+        File to = new File(dir, "info.properties"), tmp = new File(dir, "info.tmp");
+        try (FileOutputStream o = new FileOutputStream(tmp)) {
+            p.store(o, null);
+            o.getFD().sync();
+        }
+        if (!tmp.renameTo(to)) {
+            tmp.delete();
+            throw new IOException("Écriture impossible");
+        }
     }
 
     static Recording read(File dir) {
@@ -67,7 +76,7 @@ public final class Recording {
         r.dir = dir;
         r.title = p.getProperty("title", dir.getName());
         r.logo = p.getProperty("logo", "");
-        r.state = p.getProperty("state", DONE);
+        r.state = p.getProperty("state", RUNNING); // damaged: checked like a recording that was cut
         r.error = p.getProperty("error", "");
         r.started = number(p.getProperty("started"));
         r.durationMs = number(p.getProperty("durationMs"));
@@ -224,6 +233,7 @@ public final class Recording {
         state = u != null ? PAUSED : bytes > 0 ? DONE : FAILED;
         if (u != null && u.expected > 0) percent = (int) Math.min(100, bytes * 100 / u.expected);
         error = "Interrompu";
+        if (u != null && !u.name.isEmpty() && title.equals(dir.getName())) title = u.name; // its description was lost
         try { save(); } catch (IOException ignored) { }
     }
 

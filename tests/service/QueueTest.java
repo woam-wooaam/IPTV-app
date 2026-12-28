@@ -22,7 +22,7 @@ public class QueueTest {
         String p = x.getRequestURI().getPath();
         if (down) { x.close(); return; }
         if (p.contains("absent")) { x.sendResponseHeaders(404, -1); x.close(); return; }
-        most = Math.max(most, now.incrementAndGet());
+        synchronized (now) { most = Math.max(most, now.incrementAndGet()); }
         asked.add(p.substring(1));
         boolean counted = true;
         try {
@@ -48,7 +48,7 @@ public class QueueTest {
 
     static void wait(String what, Test t) throws Exception {
         for (int i = 0; i < 1500; i++) { if (t.ok()) { System.out.println("ok     " + what); return; } Thread.sleep(10); }
-        System.out.println("ECHEC  " + what + "\n" + state() + "\nmessages " + App.toasts + "\nnotifications " + App.notes);
+        System.out.println("ECHEC  " + what + "\n" + state() + "\nservice actif " + RecordService.running() + ", notification " + App.foreground + ", veille bloquée " + android.os.PowerManager.awake + ", connexions " + most + "\nmessages " + App.toasts + "\nnotifications " + App.notes);
         System.exit(1);
     }
 
@@ -276,6 +276,19 @@ public class QueueTest {
         wait("file vidée", () -> RecordService.waiting() == 0 && get("E2") == null && get("E3") == null);
         RecordService.stop(RecordService.byUrl(base + "E1.mp4"));
         wait("arrêté : début gardé", () -> get("E1").state.equals(Recording.DONE) && get("E1").bytes > 0 && quiet());
+        clean();
+
+        // The description of a paused film is damaged: the film is not forgotten.
+        RecordService.download(season("E1"), Places.dir);
+        wait("démarré", () -> { RecordService.Job j = RecordService.byUrl(base + "E1.mp4"); return j != null && j.bytes() > 100_000; });
+        App.UI.post(RecordService::pauseAll);
+        wait("arrêt", QueueTest::quiet);
+        File only = get("E1").dir;
+        Files.write(new File(only, "info.properties").toPath(), new byte[0]);
+        forgetAll();
+        App.me.library.prefs().edit().putBoolean("queueHeld", false);
+        RecordService.resumeAll();
+        wait("fiche abîmée : le téléchargement finit quand même", () -> { Recording r = Recording.read(only); return r != null && r.state.equals(Recording.DONE) && whole(r) && quiet(); });
         clean();
 
         // New addresses.
