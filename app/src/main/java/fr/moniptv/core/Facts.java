@@ -15,7 +15,8 @@ import java.util.zip.GZIPInputStream;
  * Year, kinds and original language of nearly every known film and series, in one file made from Wikidata by tools/catalogue.
  * It is read on the device: the titles of a playlist are never sent anywhere.
  *
- * One line per title: kind (f or s), Titles.key(), year, Genres bits, language, 1 when only the French title is written so, number of Wikipedias that have an article.
+ * One line per title: kind (f or s), Titles.key(), year, Genres bits, language, 1 when only the French title is written so, number of Wikipedias that have an article,
+ * number in Wikidata.
  */
 public final class Facts {
     /** A film or series to look for. */
@@ -35,15 +36,23 @@ public final class Facts {
     }
 
     private static final class Work {
-        int year, genres, links;
+        int year, genres, links, id;
         boolean french;
         String language;
     }
 
     private Facts() {}
 
-    public static String line(boolean series, String key, int year, int genres, String language, boolean french, int links) {
-        return (series ? "s" : "f") + "\t" + key + "\t" + year + "\t" + genres + "\t" + language + "\t" + (french ? 1 : 0) + "\t" + links;
+    /** Number of columns of the first line, 0 when it cannot be read. */
+    public static int columns(java.io.File f) {
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(new java.util.zip.GZIPInputStream(new java.io.FileInputStream(f)), java.nio.charset.StandardCharsets.UTF_8))) {
+            String l = r.readLine();
+            return l == null ? 0 : l.split("\t", -1).length;
+        } catch (IOException e) { return 0; }
+    }
+
+    public static String line(boolean series, String key, int year, int genres, String language, boolean french, int links, int id) {
+        return (series ? "s" : "f") + "\t" + key + "\t" + year + "\t" + genres + "\t" + language + "\t" + (french ? 1 : 0) + "\t" + links + "\t" + id;
     }
 
     /** Goes through the file once and fills found. The file itself is never in memory. Returns the number of lines. */
@@ -72,6 +81,7 @@ public final class Facts {
                     w.language = p[4].matches("[a-z]{2}") ? p[4] : "";
                     w.french = p[5].equals("1");
                     w.links = Integer.parseInt(p[6]);
+                    if (p.length > 7) w.id = Integer.parseInt(p[7]);
                     found.add(w);
                 } catch (NumberFormatException x) { /* the next lines may be right */ }
             }
@@ -97,6 +107,7 @@ public final class Facts {
         i.genres = sure ? first.genres : first.genres & second.genres;
         i.year = sure ? first.year : 0;
         i.language = sure || first.language.equals(second.language) ? first.language : "";
+        if (sure) { i.fame = first.links; i.id = first.id; }
         i.titles = first.french && (sure || second.french) ? Catalog.FRENCH_TITLE : 0;
         return i;
     }

@@ -36,7 +36,8 @@ import java.util.concurrent.TimeUnit;
 final class Images {
     /** Longest side in pixels: rows, posters in the grid, pages. Stored files keep the largest. */
     static final int ROW = 180, POSTER = 340, PAGE = 500;
-    private static final String FRAME = "frame:", RECORDING = "rec:";
+    private static final String FRAME = "frame:", RECORDING = "rec:", WIKI = "wiki:", NONE = "none:";
+    private static final long MONTH = 30L * 24 * 3600 * 1000;
     private static final LruCache<String, Bitmap> MEMORY = new LruCache<String, Bitmap>(24 << 20) {
         @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
     };
@@ -77,14 +78,38 @@ final class Images {
             load(v, placeholder, px, null, RECORDING + new File(path == null ? "" : path).getParent(), c.logo);
             return;
         }
-        String frame = frameFile(c.episodes == null ? c.url : c.episodes.get(0).url).getPath();
-        load(v, placeholder, px, c.auth, c.logo, c.spareLogo, c.type == Channel.LIVE ? "" : posters().getString(c.url, ""), FRAME + frame);
+        String frame = FRAME + frameFile(c.copies != null ? c.copies.get(0).url : c.episodes != null ? c.episodes.get(0).url : c.url).getPath();
+        String found = c.type == Channel.LIVE ? "" : posters().getString(c.url, "");
+        // Known not to have one: asked again after a month.
+        boolean none = found.startsWith(NONE);
+        boolean ask = c.work > 0 && c.type != Channel.LIVE && c.show == null && wikipedia() && (none ? System.currentTimeMillis() - Long.parseLong(found.substring(NONE.length())) > MONTH : found.isEmpty() || BROKEN.contains(found));
+        load(v, placeholder, px, c.auth, c.logo, c.spareLogo, none ? "" : found, ask ? WIKI + c.work + " " + c.url : "", frame);
+    }
+
+    /** Whether Wikipedia may be asked for a poster that the provider does not give. */
+    static boolean wikipedia() { return App.me.library.prefs().getBoolean("wikiPosters", true); }
+
+    /** Wikipedia asks for one request at a time. */
+    private static final Object ONE = new Object();
+
+    private static Bitmap wiki(String s, int px) throws IOException {
+        int at = s.indexOf(' ');
+        String url;
+        synchronized (ONE) { url = fr.moniptv.core.Details.poster(Integer.parseInt(s.substring(WIKI.length(), at))); }
+        poster(s.substring(at + 1), url.isEmpty() ? NONE + System.currentTimeMillis() : url);
+        return url.isEmpty() ? null : fetch(url, null, px);
     }
 
     /** Plain web pictures, best first. */
     static void load(ImageView v, View placeholder, String... urls) { load(v, placeholder, PAGE, null, urls); }
 
     private static SharedPreferences posters() { return App.me.getSharedPreferences("posters", Context.MODE_PRIVATE); }
+
+    /** Gives the memory of a picture that is far from the screen back; load() brings it again. */
+    static void drop(ImageView v, View placeholder) {
+        v.setTag(null);
+        show(v, placeholder, null);
+    }
 
     /** Remembers the poster found for a film or series whose own picture is missing. */
     static void poster(String content, String url) { posters().edit().putString(content, url).apply(); }
@@ -138,7 +163,7 @@ final class Images {
             }
             if (s.startsWith(RECORDING)) return recording(new File(s.substring(RECORDING.length())), px);
             if (BROKEN.contains(s)) return null;
-            Bitmap b = fetch(s, auth, px);
+            Bitmap b = s.startsWith(WIKI) ? wiki(s, px) : fetch(s, auth, px);
             if (b == null) BROKEN.add(s);
             return b;
         } catch (Http.StatusException e) {

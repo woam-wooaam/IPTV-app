@@ -59,7 +59,7 @@ public final class Shows {
 
     /** Same text for the same film or episode, whatever its language tag or quality. Null for a live channel or a whole series. */
     public static String id(Channel c) {
-        if (c.type == Channel.LIVE || c.episodes != null) return null;
+        if (c.type == Channel.LIVE || c.episodes != null || c.copies != null) return null;
         if (c.recordId == null) {
             // Without a number, only the exact name tells two episodes apart.
             c.recordId = c.type == Channel.MOVIE ? id(c.name) : c.show != null && c.episode > 0 ? c.show + "|" + c.season + "|" + c.episode : c.show == null ? id(c.name) : exact(c.name);
@@ -99,7 +99,7 @@ public final class Shows {
 
     // ---- Versions: the same episode in French and in Arabic, in 4K and in HD... ----
 
-    private static boolean same(Channel a, Channel b) { return a.episode > 0 && a.season == b.season && a.episode == b.episode; }
+    private static boolean same(Channel a, Channel b) { return a.type == Channel.MOVIE && b.type == Channel.MOVIE || a.episode > 0 && a.season == b.season && a.episode == b.episode; }
 
     /** End of the run of lines that stand for the same episode. */
     private static int run(List<Channel> l, int from) {
@@ -159,6 +159,7 @@ public final class Shows {
                 counts.put(v, n = n == null ? 1 : n + 1);
                 v = (v.isEmpty() ? "" : v + " · ") + "version " + n;
             }
+            if (v.isEmpty() && c.type == Channel.MOVIE) v = "Normale"; // next to "4K": every copy of a film has to be offered
             String known = shared.get(v);
             if (known == null) shared.put(v, known = v);
             c.version = known.isEmpty() ? null : known;
@@ -187,10 +188,10 @@ public final class Shows {
 
     private static final Set<String> MARKS = new java.util.HashSet<>(Arrays.asList("4K", "UHD", "2160P", "FHD", "1080P", "HD", "720P", "SD", "HEVC", "HDR", "MULTI", "VF", "VFF", "VFQ", "VO", "VOST", "VOSTFR", "FRENCH", "TRUEFRENCH", "SUB"));
 
-    /** 0: country or language, 1: category, 2: words such as "4K" or "VOSTFR" in the name. */
+    /** 0: country or language, 1: words such as "4K" or "VOSTFR" in the name, 2: category. */
     private static String part(Channel c, int step) {
         if (step == 0) return c.countries.length == 0 ? "Langue non précisée" : Countries.label(c.country());
-        if (step == 1) return c.groups.length == 0 ? "Sans catégorie" : c.groups[0];
+        if (step == 2) return c.groups.length == 0 ? "Sans catégorie" : c.groups[0];
         StringBuilder b = new StringBuilder();
         for (String w : c.name.split("[^\\p{L}\\p{N}]+")) if (MARKS.contains(w.toUpperCase(java.util.Locale.ROOT))) b.append(b.length() > 0 ? " " : "").append(w);
         return b.toString();
@@ -199,7 +200,7 @@ public final class Shows {
     /** The names of the versions, in the order of the list. Empty when there is only one. */
     public static List<String> versions(Channel show) {
         Set<String> l = new LinkedHashSet<>();
-        for (Channel c : show.episodes) if (c.version != null) l.add(c.version);
+        for (Channel c : show.copies != null ? show.copies : show.episodes) if (c.version != null) l.add(c.version);
         return l.size() < 2 ? new ArrayList<>() : new ArrayList<>(l);
     }
 
@@ -220,7 +221,7 @@ public final class Shows {
         return out;
     }
 
-    private static String[] join(String[] a, String[] b) {
+    static String[] join(String[] a, String[] b) {
         if (a.length == 0) return b;
         if (b.length == 0 || Arrays.equals(a, b)) return a;
         Set<String> s = new LinkedHashSet<>(Arrays.asList(a));

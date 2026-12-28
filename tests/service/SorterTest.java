@@ -20,7 +20,7 @@ public class SorterTest {
         return b.toByteArray();
     }
 
-    static String fact(String kind, String title, int year, String genres, String language, boolean french, int links) { return Facts.line(kind.equals("s"), Titles.key(title), year, Genres.of(genres), language, french, links); }
+    static String fact(String kind, String title, int year, String genres, String language, boolean french, int links) { return Facts.line(kind.equals("s"), Titles.key(title), year, Genres.of(genres), language, french, links, year * 10 + links); }
 
     static String look(String title, int year, boolean series) throws IOException {
         Facts.Want w = new Facts.Want(title, year, series);
@@ -135,6 +135,12 @@ public class SorterTest {
         asked.clear();
         Sorter.start(all, shows, "p", list, false);
         Thread.sleep(500);
+        List<Channel> got = App.me.library.films;
+        Channel both = got.get(got.size() - 1);
+        check("deux lignes, un film", App.me.library.filed && got.size() == 5 && both.copies != null && both.copies.size() == 2 && both.year == 2001 && both.made && both.work == amelie.work && amelie.work > 0 && both.fame == 80 && amelie.version != null);
+        Sorter.say(amelie, Catalog.SAID_NO);
+        wait("dit sur une version", () -> amelie.french == French.OTHER && both.french == French.LIKELY);
+        Sorter.say(amelie, Catalog.NOTHING);
         check("rien n'est redemandé", asked.isEmpty() && Sorter.status().isEmpty());
         Files.write(new File(App.me.files, "facts.gz").toPath(), new byte[50]);
         all.add(film("Les Évadés", m + "17.mkv", null));

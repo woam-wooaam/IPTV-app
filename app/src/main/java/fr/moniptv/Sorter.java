@@ -7,6 +7,7 @@ import fr.moniptv.core.Catalog;
 import fr.moniptv.core.Channel;
 import fr.moniptv.core.Details;
 import fr.moniptv.core.Facts;
+import fr.moniptv.core.Films;
 import fr.moniptv.core.French;
 import fr.moniptv.core.Http;
 import fr.moniptv.core.Shows;
@@ -50,6 +51,10 @@ final class Sorter {
     private static volatile int run;
     private static volatile String status = "";
     private static Catalog catalog;
+    /** The films of the list, gathered: made once per list. Only used on the thread below. */
+    private static List<Channel> gathered, from;
+    /** The file of Facts has a new column when this grows: it is then fetched before its time. */
+    private static final int FORMAT = 2;
 
     private Sorter() {}
 
@@ -65,7 +70,10 @@ final class Sorter {
     static void start(List<Channel> channels, List<Channel> shows, String id, File list, boolean again) {
         int me = ++run;
         WORK.execute(() -> {
-            try { work(me, channels, shows, id, list, again); } catch (RuntimeException | OutOfMemoryError e) { status = "Classement interrompu : " + Library.explain(e); }
+            try { work(me, channels, shows, id, list, again); } catch (RuntimeException | OutOfMemoryError e) {
+                status = "Classement interrompu : " + Library.explain(e);
+                App.UI.post(() -> { if (me == run && !App.me.library.filed) App.me.library.filed(channels, null); });
+            }
         });
     }
 
@@ -78,7 +86,13 @@ final class Sorter {
         items.addAll(shows);
         Catalog.Name[] names = names(me, items, films, id, list);
         if (names == null) return;
+        if (from != channels) {
+            gathered = Films.group(items.subList(0, films), names);
+            from = channels;
+        }
+        List<Channel> entries = gathered;
         applyAll(me, items, names);
+        App.UI.post(() -> { if (me == run) App.me.library.filed(channels, entries); });
 
         // The provider first: it knows its own files.
         long last = prefs().getLong("provided:" + id, 0);
@@ -134,6 +148,7 @@ final class Sorter {
         Catalog k = catalog();
         for (int i = 0; i < names.length; i++) k.apply(items.get(i), names[i]);
         French.spread(items);
+        for (Channel f : gathered) Films.sum(f);
         tell(me);
     }
 
@@ -187,18 +202,18 @@ final class Sorter {
         status = "Lecture du catalogue…";
         String problem = null;
         File f = new File(App.me.getFilesDir(), "facts.gz");
-        if (again || !f.exists() || System.currentTimeMillis() - f.lastModified() > MONTH) {
-            if (usable()) try { download(f); } catch (IOException | RuntimeException e) { problem = "Catalogue injoignable : " + Library.explain(e); }
+        if (again || !f.exists() || prefs().getLong("facts", 0) < FORMAT || System.currentTimeMillis() - f.lastModified() > MONTH) {
+            if (usable()) try { download(me, f); } catch (IOException | RuntimeException e) { problem = "Catalogue injoignable : " + Library.explain(e); }
             else if (!f.exists()) problem = "Pas de Wi-Fi : le catalogue sera téléchargé plus tard.";
         }
         if (!f.exists()) { status = problem; return; }
-        int day = (int) (f.lastModified() / (24L * 3600 * 1000));
+        int day = (int) (f.lastModified() / (24L * 3600 * 1000)) + (prefs().getLong("facts", 0) >= FORMAT ? 100_000 * FORMAT : 0);
         // Several lines of the same film are one question.
         Map<String, Facts.Want> wants = new HashMap<>();
         for (int i = 0; i < names.length; i++) {
             Channel c = items.get(i);
             String id = Catalog.key(c);
-            if (id == null || wants.containsKey(id) || c.year > 0 && c.genres != 0 && c.french != French.UNKNOWN) continue;
+            if (id == null || wants.containsKey(id)) continue;
             Catalog.Info info = k.get(id);
             if (info != null && info.asked == day && !again) continue;
             wants.put(id, new Facts.Want(names[i].title, names[i].year > 0 ? names[i].year : c.year, c.episodes != null));
@@ -220,7 +235,7 @@ final class Sorter {
         status = problem == null ? "" : problem;
     }
 
-    private static void download(File f) throws IOException {
+    private static void download(int me, File f) throws IOException {
         status = "Téléchargement du catalogue (7 Mo)…";
         File tmp = new File(f.getPath() + ".tmp");
         HttpURLConnection c = new Http(null, null).open(facts, -1, -1);
@@ -228,6 +243,7 @@ final class Sorter {
         try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
             byte[] b = new byte[1 << 16];
             for (int n; (n = in.read(b)) > 0;) {
+                if (me != run) throw new IOException("liste changée");
                 if ((total += n) > LARGEST) throw new IOException("fichier trop gros");
                 out.write(b, 0, n);
             }
@@ -236,6 +252,8 @@ final class Sorter {
             tmp.delete();
             throw new IOException("téléchargement incomplet");
         }
+        // The new file may not be published yet: looked for again next time.
+        prefs().edit().putLong("facts", Facts.columns(f) >= 8 ? FORMAT : 0).apply();
     }
 
     // ---- What the video or the person says ----
@@ -262,9 +280,11 @@ final class Sorter {
             App.UI.post(() -> {
                 List<Channel> l = new ArrayList<>(Arrays.asList(c));
                 for (Channel s : App.me.library.shows) if (c.show != null && s.url.equals(c.show)) l.add(s);
+                for (Channel f : App.me.library.films) if (f.copies != null && f.url.equals(c.film) && c != f) l.add(f);
                 boolean changed = false;
                 for (Channel x : l) {
                     byte before = x.french;
+                    if (x.copies != null) { Films.sum(x); changed |= x.french != before; continue; }
                     Titles t = Titles.parse(x.name);
                     k.apply(x, new Catalog.Name(t.title, t.year));
                     changed |= x.french != before;

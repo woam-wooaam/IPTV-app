@@ -47,19 +47,34 @@ public final class Favorites {
 
     public synchronized Set<String> urls() { return new HashSet<>(entries.keySet()); }
 
-    /** An episode is a favourite when its series is. */
-    public synchronized boolean has(Channel c) { return entries.containsKey(c.url) || c.show != null && entries.containsKey(c.show); }
+    /** An episode is a favourite when its series is, a copy of a film when any other is. */
+    public synchronized boolean has(Channel c) {
+        if (entries.isEmpty()) return false;
+        if (entries.containsKey(c.url) || c.show != null && entries.containsKey(c.show) || c.film != null && (entries.containsKey(c.film) || entries.containsKey(undated(c.film)))) return true;
+        if (c.copies != null) for (Channel o : c.copies) if (entries.containsKey(o.url)) return true;
+        return false;
+    }
+
+    /** The year may have been unknown when the film was chosen. */
+    private static String undated(String film) {
+        int n = film.length() - 5;
+        if (n < 0 || film.charAt(n) != '-') return film;
+        for (int i = n + 1; i < film.length(); i++) if (!Character.isDigit(film.charAt(i))) return film;
+        return film.substring(0, n);
+    }
 
     /** For an episode, the whole series is meant: one entry instead of hundreds. Returns the new state. */
     public synchronized boolean toggle(Channel c, String list) {
         if (has(c)) {
             entries.remove(c.url);
             if (c.show != null) entries.remove(c.show);
+            if (c.film != null) { entries.remove(c.film); entries.remove(undated(c.film)); }
+            if (c.copies != null) for (Channel o : c.copies) entries.remove(o.url);
             return false;
         }
         Entry e = new Entry();
-        e.url = c.show != null ? c.show : c.url;
-        if (c.show == null) e.from(c, list); else e.list = list;
+        e.url = c.show != null ? c.show : c.film != null ? c.film : c.url;
+        if (c.show == null && c.film == null) e.from(c, list); else e.list = list;
         entries.put(e.url, e);
         return true;
     }

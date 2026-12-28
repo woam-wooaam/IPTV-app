@@ -101,6 +101,17 @@ public final class RecordService extends Service {
     public static boolean running() { synchronized (JOBS) { return !JOBS.isEmpty(); } }
     public static Job job(File dir) { synchronized (JOBS) { return JOBS.get(dir.getPath()); } }
 
+    /** Any copy of a film. */
+    static Job of(Channel c) {
+        for (Channel o : fr.moniptv.core.Films.copies(c)) { Job j = byUrl(o.url); if (j != null) return j; }
+        return null;
+    }
+
+    static boolean waits(Channel c) {
+        for (Channel o : fr.moniptv.core.Films.copies(c)) if (queued(o.url) != null) return true;
+        return false;
+    }
+
     public static Job byUrl(String url) {
         synchronized (JOBS) {
             for (Job j : JOBS.values()) if (j.url.equals(url)) return j;
@@ -296,7 +307,8 @@ public final class RecordService extends Service {
     /** Null when the folder cannot be made. */
     private static Recording create(Channel ch, File base, long time) {
         Recording r = new Recording();
-        r.title = ch.version == null ? ch.name : ch.name + " [" + ch.version + "]";
+        // The name of a film usually says which one it is.
+        r.title = ch.version == null || ch.type == Channel.MOVIE && !ch.twin ? ch.name : ch.name + " [" + ch.version + "]";
         r.type = ch.type;
         r.country = ch.country();
         r.version = ch.version == null ? "" : ch.version;

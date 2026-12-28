@@ -42,6 +42,15 @@ final class Recorded {
     /** Null when nothing of it is here. The best one when there are several. */
     static Recording of(Channel c) {
         if (index.isEmpty()) return null;
+        if (c.copies != null) {
+            Recording found = null;
+            for (Channel o : c.copies) {
+                Recording r = of(o);
+                if (r != null && whole(r)) return r;
+                if (found == null) found = r;
+            }
+            return found;
+        }
         String id = Shows.id(c);
         List<Recording> l = id == null ? null : index.get(id);
         if (l == null) return null;
@@ -66,8 +75,10 @@ final class Recorded {
 
     static String label(Channel c, Recording r) {
         String p = r.percent >= 0 ? " · " + r.percent + " %" : "";
-        return (whole(r) ? "Enregistré" : r.queued() ? "En attente" + p : r.paused() ? "Enregistrement en pause" + p : "Enregistré en partie" + p) + (match(c, source(c.url), r) == Owned.MAYBE ? " (version inconnue)" : "");
+        return (whole(r) ? "Enregistré" : r.queued() ? "En attente" + p : r.paused() ? "Enregistrement en pause" + p : "Enregistré en partie" + p) + (unsure(c, r) ? " (version inconnue)" : "");
     }
+
+    private static boolean unsure(Channel c, Recording r) { return c.copies == null && match(c, source(c.url), r) == Owned.MAYBE; }
 
     /** Reads the folders again and tells the screens when something changed. */
     static void refresh() { App.IO.execute(Recorded::read); }

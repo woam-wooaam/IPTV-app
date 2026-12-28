@@ -30,7 +30,7 @@ final class Moved {
     static boolean follow(Collection<? extends Item> items, List<Channel> channels, String list, boolean only) {
         Map<String, List<Item>> byUrl = new HashMap<>();
         for (Item i : items) {
-            if (i.url.startsWith("file:") || i.url.startsWith("series:")) continue;
+            if (i.url.startsWith("file:") || i.url.startsWith("series:") || i.url.startsWith("films:")) continue;
             List<Item> l = byUrl.get(i.url);
             if (l == null) byUrl.put(i.url, l = new ArrayList<>());
             l.add(i);

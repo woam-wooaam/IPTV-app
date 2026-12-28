@@ -51,7 +51,7 @@ public class BuildCatalogue {
         int good = 0;
         for (int i = 0; i < known.length; i++) {
             Catalog.Info f = wants.get(i).found;
-            System.out.println(known[i][0] + " -> " + (f == null ? "inconnu" : f.year + ", " + Genres.text(f.genres, 5) + ", langue " + f.language + (f.titles == Catalog.FRENCH_TITLE ? ", titre français" : "")));
+            System.out.println(known[i][0] + " -> " + (f == null ? "inconnu" : f.year + ", " + Genres.text(f.genres, 5) + ", langue " + f.language + (f.titles == Catalog.FRENCH_TITLE ? ", titre français" : "") + ", Q" + f.id + ", " + f.fame + " Wikipédias"));
             if (f != null && f.year > 0 && f.genres != 0) good++;
         }
         if (films < 80_000 || series < 10_000 || good < known.length * 3 / 4) throw new IOException("Catalogue trop pauvre : " + good + " titres reconnus sur " + known.length);
@@ -104,15 +104,17 @@ public class BuildCatalogue {
         System.out.println("genres non reconnus : " + u.subList(0, Math.min(25, u.size())));
 
         int kept = 0, withKind = 0, withLanguage = 0;
-        for (Work w : works.values()) {
+        for (Map.Entry<String, Work> at : works.entrySet()) {
+            Work w = at.getValue();
+            int id = Integer.parseInt(at.getKey().substring(1));
             // Without any article nor kind there is nothing to learn from it.
             if (w.genres == 0 && w.language.isEmpty() && w.links == 0) continue;
             Set<String> other = keys(w.other), french = keys(w.french);
             kept++;
             if (w.genres != 0) withKind++;
             if (!w.language.isEmpty()) withLanguage++;
-            for (String k : french) lines.add(Facts.line(series, k, w.year, w.genres, w.language, !other.contains(k) && !other.isEmpty(), w.links));
-            for (String k : other) if (!french.contains(k)) lines.add(Facts.line(series, k, w.year, w.genres, w.language, false, w.links));
+            for (String k : french) lines.add(Facts.line(series, k, w.year, w.genres, w.language, !other.contains(k) && !other.isEmpty(), w.links, id));
+            for (String k : other) if (!french.contains(k)) lines.add(Facts.line(series, k, w.year, w.genres, w.language, false, w.links, id));
         }
         System.out.println("gardés : " + kept + ", avec genre : " + withKind + ", avec langue : " + withLanguage);
         return kept;

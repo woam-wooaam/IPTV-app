@@ -34,8 +34,11 @@ import fr.moniptv.core.Access;
 import fr.moniptv.core.Channel;
 import fr.moniptv.core.Countries;
 import fr.moniptv.core.French;
+import fr.moniptv.core.Films;
 import fr.moniptv.core.Genres;
 import fr.moniptv.core.History;
+import fr.moniptv.core.Search;
+import fr.moniptv.core.Shelves;
 import fr.moniptv.core.Shows;
 import fr.moniptv.core.Shrink;
 import fr.moniptv.core.Text;
@@ -46,6 +49,7 @@ import java.io.InputStream;
 import java.text.Collator;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
@@ -55,10 +59,10 @@ import java.util.Map;
 import java.util.Set;
 
 public final class MainActivity extends Activity {
-    private static final int LIVE = 0, MOVIES = 1, SERIES = 2, FAVORITES = 3, RECORDINGS = 4, RESUME = 5;
-    private static final String[] SECTIONS = {"Direct", "Films", "Séries", "Favoris", "Enregistrements", "Reprendre"};
-    private static final int[] ICONS = {R.drawable.ic_tv, R.drawable.ic_movie, R.drawable.ic_playlist, R.drawable.ic_star, R.drawable.ic_record, R.drawable.ic_history};
-    private static final int[] ORDER = {LIVE, MOVIES, SERIES, RESUME, FAVORITES, RECORDINGS};
+    private static final int LIVE = 0, MOVIES = 1, SERIES = 2, FAVORITES = 3, RECORDINGS = 4, RESUME = 5, HOME = 6;
+    private static final String[] SECTIONS = {"Direct", "Films", "Séries", "Favoris", "Enregistrements", "Reprendre", "Accueil"};
+    private static final int[] ICONS = {R.drawable.ic_tv, R.drawable.ic_movie, R.drawable.ic_playlist, R.drawable.ic_star, R.drawable.ic_record, R.drawable.ic_history, R.drawable.ic_home};
+    private static final int[] ORDER = {HOME, LIVE, MOVIES, SERIES, RESUME, FAVORITES, RECORDINGS};
     private static final String NONE = "-";
     private static final int PICK_FILE = 1, ASK_NOTIFICATIONS = 2, ASK_STORAGE = 3;
 
@@ -83,6 +87,7 @@ public final class MainActivity extends Activity {
     private LinearLayout recordingBar;
     private ProgressBar progress;
     private GridView grid;
+    private EditText search;
     private int rowColumns, posterColumns;
     private Runnable messageAction;
     private Recording toExport;
@@ -106,7 +111,11 @@ public final class MainActivity extends Activity {
         super.onCreate(b);
         lib = App.me.library;
         country = lib.prefs().getString("country", "");
-        section = Math.max(0, Math.min(SECTIONS.length - 1, lib.prefs().getInt("section", LIVE)));
+        section = Math.max(0, Math.min(SECTIONS.length - 1, lib.prefs().getInt("section", HOME)));
+        if (!lib.prefs().getBoolean("home", false)) { // shown once after the update that brought it, then the last section comes back as before
+            section = HOME;
+            lib.prefs().edit().putBoolean("home", true).apply();
+        }
         group = lib.prefs().getString("group", "");
         genre = lib.prefs().getString("genre", "");
         years = lib.prefs().getString("years", "");
@@ -178,7 +187,7 @@ public final class MainActivity extends Activity {
             b.setCompoundDrawablePadding(dp(4));
             b.setCompoundDrawables(null, null, Ui.icon(this, R.drawable.ic_down, Ui.MUTED, 22), null);
         }
-        EditText search = Ui.field(this, "Rechercher");
+        search = Ui.field(this, "Titre, genre, année…");
         search.setCompoundDrawablePadding(dp(8));
         search.setCompoundDrawables(Ui.icon(this, R.drawable.ic_search, Ui.MUTED, 22), null, null, null);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
@@ -225,6 +234,7 @@ public final class MainActivity extends Activity {
         message.addView(messageButton, Ui.lp(-2, -2, 0));
         FrameLayout content = new FrameLayout(this);
         content.addView(grid, new FrameLayout.LayoutParams(-1, -1));
+        content.addView(home(tv, wide), new FrameLayout.LayoutParams(-1, -1));
         content.addView(message, new FrameLayout.LayoutParams(-1, -1));
 
         filters = Ui.box(this, false);
@@ -332,14 +342,16 @@ public final class MainActivity extends Activity {
     }
 
     /** Films and series are shown as posters, everything else as rows. */
-    private boolean posters() { return section == MOVIES || section == SERIES || section == RESUME; }
+    private boolean posters() { return section == MOVIES || section == SERIES || section == RESUME || section == HOME; }
+    /** The rows of the home screen; a search there shows its results as a grid. */
+    private boolean shelves() { return section == HOME && query.isEmpty(); }
 
     /** A copy of the current choices, usable on another thread. */
     private final class Filter {
         final int section;
         final String country, group, genre = MainActivity.this.genre, years = MainActivity.this.years, language = MainActivity.this.language;
-        final List<Channel> channels = lib.channels, shows = lib.shows;
-        final Set<String> favorites = lib.favorites();
+        final List<Channel> channels = lib.channels, shows = lib.shows, films = lib.films;
+        final boolean filed = lib.filed;
 
         Filter(int section, String country, String group) {
             this.section = section;
@@ -351,9 +363,19 @@ public final class MainActivity extends Activity {
         List<Channel> items() {
             if (section == SERIES) return shows;
             if (section == RESUME) return resume();
+            if (section == MOVIES) return films;
             List<Channel> l = new ArrayList<>();
-            for (Channel c : channels) if (section == FAVORITES ? favorites.contains(c.url) : c.type == section) l.add(c);
-            if (section == FAVORITES) for (Channel c : shows) if (favorites.contains(c.url)) l.add(c);
+            if (section == LIVE) { for (Channel c : channels) if (c.type == Channel.LIVE) l.add(c); return l; }
+            if (section == HOME) { // everything, for the search
+                l.addAll(films);
+                l.addAll(shows);
+                for (Channel c : channels) if (c.type == Channel.LIVE) l.add(c);
+                return l;
+            }
+            Set<String> chosen = lib.favorites();
+            for (Channel c : channels) if (c.type != Channel.MOVIE && chosen.contains(c.url)) l.add(c);
+            for (Channel c : films) if (lib.isFavorite(c)) l.add(c);
+            for (Channel c : shows) if (chosen.contains(c.url)) l.add(c);
             return l;
         }
 
@@ -376,14 +398,14 @@ public final class MainActivity extends Activity {
         }
 
         /** The filters are remembered: they must not hide favourites that were chosen by hand. */
-        boolean own() { return section == RESUME || section == FAVORITES; }
+        boolean own() { return section == RESUME || section == FAVORITES || section == HOME; }
         boolean inCountry(Channel c) { return own() || country.isEmpty() || (country.equals(NONE) ? c.countries.length == 0 : c.inCountry(country)); }
         private boolean sorted() { return section == MOVIES || section == SERIES; }
         boolean inGenre(Channel c) { return !sorted() || genre.isEmpty() || (genre.equals(NONE) ? c.genres == 0 : (c.genres & 1 << Integer.parseInt(genre)) != 0); }
         boolean inYears(Channel c) { return !sorted() || years.isEmpty() || (years.equals(NONE) ? c.year == 0 : years.endsWith("-") ? c.year / 10 == Integer.parseInt(years.substring(0, 4)) / 10 : c.year == Integer.parseInt(years)); }
         boolean inLanguage(Channel c) {
             if (!sorted() || language.isEmpty()) return true;
-            return language.equals("fr") ? c.french >= French.LIKELY : language.equals("sure") ? c.french == French.YES : language.equals("sub") ? c.french == French.SUBTITLED : language.equals("other") ? c.french == French.OTHER : c.french == French.UNKNOWN;
+            return language.equals("fr") ? c.french >= French.LIKELY : language.equals("made") ? c.made : language.equals("sure") ? c.french == French.YES : language.equals("sub") ? c.french == French.SUBTITLED : language.equals("other") ? c.french == French.OTHER : c.french == French.UNKNOWN;
         }
         boolean inGroup(Channel c) { return own() || group.isEmpty() || (group.equals(NONE) ? c.groups.length == 0 : c.inGroup(group)); }
     }
@@ -399,7 +421,7 @@ public final class MainActivity extends Activity {
         Library.Playlist p = lib.active();
         playlistButton.setText(p == null ? "Ajouter une liste" : p.name);
         lib.prefs().edit().putInt("section", section).putString("group", group).apply(); // for the next start
-        filters.setVisibility(section == RECORDINGS || section == RESUME || section == FAVORITES ? View.GONE : View.VISIBLE);
+        filters.setVisibility(section == RECORDINGS || section == RESUME || section == FAVORITES || section == HOME ? View.GONE : View.VISIBLE);
         recordingBar.setVisibility(section == RECORDINGS ? View.VISIBLE : View.GONE);
         more.setVisibility(section == MOVIES || section == SERIES ? View.VISIBLE : View.GONE);
         label(genreButton, genre, "Tous les genres", genre.equals(NONE) ? "Genre inconnu" : genre.isEmpty() ? "" : Genres.NAMES[Integer.parseInt(genre)]);
@@ -416,26 +438,35 @@ public final class MainActivity extends Activity {
             return;
         }
 
-        String wanted = lib.version + "\n" + lib.history.version() + "\n" + section + "\n" + country + "\n" + group + "\n" + query + "\n" + genre + "\n" + years + "\n" + language + "\n" + sort;
+        String wanted = lib.version + "\n" + lib.history.version() + "\n" + section + "\n" + country + "\n" + group + "\n" + query + "\n" + genre + "\n" + years + "\n" + language + "\n" + sort + "\n" + lib.filed + "\n" + (shelves() ? today() : 0);
         if (wanted.equals(shownFor)) {
             adapter.notifyDataSetChanged();
+            if (shelves()) showShelves(rows);
             describe();
             return;
         }
         int number = ++filterNumber;
         Filter f = new Filter(section, country, group);
-        String q = Text.fold(query), order = section == MOVIES || section == SERIES ? sort : "";
+        if (shelves()) {
+            shelves(f, number, wanted);
+            if (lib.loading || lib.active() == null || lib.error != null) describe();
+            return;
+        }
+        Search q = new Search(query);
+        String order = section == MOVIES || section == SERIES ? sort : "";
         App.FILTER.execute(() -> {
             if (number != filterNumber) return; // a newer request is waiting
             List<Channel> l = new ArrayList<>();
-            for (Channel c : f.items()) if (f.inCountry(c) && f.inGroup(c) && f.inGenre(c) && f.inYears(c) && f.inLanguage(c) && (q.isEmpty() || c.searchKey().contains(q))) l.add(c);
+            for (Channel c : f.items()) if (f.inCountry(c) && f.inGroup(c) && f.inGenre(c) && f.inYears(c) && f.inLanguage(c)) l.add(c);
+            if (!q.isEmpty()) l = q.in(l);
             order(l, order);
             boolean gone = l.isEmpty() && !f.group.isEmpty() && !f.channels.isEmpty() && !(f.section == SERIES && f.shows.isEmpty());
             if (gone) for (Channel c : f.items()) if (f.inGroup(c)) { gone = false; break; }
             boolean forgotten = gone;
+            List<Channel> found = l;
             App.UI.post(() -> {
                 if (number != filterNumber || section == RECORDINGS) return;
-                shown = l;
+                shown = found;
                 shownFor = wanted;
                 if (forgotten) { // remembered from another list, or renamed by the provider
                     group = "";
@@ -453,7 +484,7 @@ public final class MainActivity extends Activity {
     /** Counter and message under the filters. */
     private void describe() {
         Library.Playlist p = lib.active();
-        counter.setText(lib.channels.isEmpty() ? "" : String.format(Locale.FRENCH, shown.size() > 1 ? "%,d contenus" : "%,d contenu", shown.size()));
+        counter.setText(lib.channels.isEmpty() ? "" : shelves() ? Sorter.status() : String.format(Locale.FRENCH, shown.size() > 1 ? "%,d contenus" : "%,d contenu", shown.size()));
         if (section == RESUME) {
             counter.setText(shown.isEmpty() ? "" : shown.size() > 1 ? shown.size() + " contenus commencés" : "1 contenu commencé");
             if (shown.isEmpty()) say(query.isEmpty() ? "Rien à reprendre. Un film, un épisode ou un enregistrement arrêté avant la fin apparaîtra ici." : "Aucun résultat.", null, null, false);
@@ -462,20 +493,29 @@ public final class MainActivity extends Activity {
         else if (p == null) say("Ajoute une liste de chaînes (lien M3U ou fichier) pour commencer.", "Ajouter une liste", this::addPlaylist, false);
         else if (lib.error != null && lib.loginProblem) say(lib.error, "Saisir l'identifiant", () -> editLink(p), false);
         else if (lib.error != null) say(lib.error, "Réessayer", () -> lib.load(true), false);
-        else if (!shown.isEmpty()) say(null, null, null, false);
-        else if ((section == SERIES || section == FAVORITES) && lib.gathering) say("Classement des séries…", null, null, true);
+        else if (shelves()) {
+            if (!rows.isEmpty()) say(null, null, null, false);
+            else if (lib.gathering || !lib.filed || !shownFor.endsWith("\n" + today())) say("Préparation de l'accueil…", null, null, true);
+            else say("Rien à présenter ici : cette liste ne contient pas assez de films ou de séries.", "Voir le direct", () -> open(LIVE), false);
+        } else if (!shown.isEmpty()) say(null, null, null, false);
+        else if ((section == SERIES || section == FAVORITES) && lib.gathering || section == FAVORITES && !lib.filed) say("Classement…", null, null, true);
         else if (section == FAVORITES) {
             int n = lib.favorites().size();
             say(!query.isEmpty() ? "Aucun favori avec ce nom." : n == 0 ? "Aucun favori. Appuie longtemps sur une chaîne pour l'ajouter, ou utilise l'étoile sur la page d'un film ou d'une série."
                     : (n > 1 ? "Tes " + n + " favoris ne sont pas" : "Ton favori n'est pas") + " dans cette liste. Change de liste avec le bouton « " + p.name + " ».", null, null, false);
         }
-        else if (!country.isEmpty() || !group.isEmpty() || !query.isEmpty() || (section == MOVIES || section == SERIES) && !(genre + years + language).isEmpty()) say("Aucun contenu avec ces filtres.", "Effacer les filtres", this::clearFilters, false);
+        else if (section == HOME) say("Aucun résultat pour « " + query + " ».", "Effacer la recherche", () -> search.setText(""), false);
+        else if (!query.isEmpty()) say("Aucun résultat dans « " + SECTIONS[section] + " »" + (own() ? "." : " avec ces filtres."), "Chercher partout", () -> open(HOME), false);
+        else if (!country.isEmpty() || !group.isEmpty() || (section == MOVIES || section == SERIES) && !(genre + years + language).isEmpty()) say("Aucun contenu avec ces filtres.", "Effacer les filtres", this::clearFilters, false);
         else say("Cette liste ne contient rien dans « " + SECTIONS[section] + " ».", null, null, false);
     }
 
+    private boolean own() { return section == FAVORITES || section == LIVE && country.isEmpty() && group.isEmpty(); }
+
     private void say(String text, String button, Runnable action, boolean busy) {
         message.setVisibility(text == null ? View.GONE : View.VISIBLE);
-        grid.setVisibility(text == null ? View.VISIBLE : View.INVISIBLE);
+        grid.setVisibility(text == null && !shelves() ? View.VISIBLE : View.INVISIBLE);
+        home.setVisibility(text == null && shelves() ? View.VISIBLE : View.INVISIBLE);
         progress.setVisibility(busy ? View.VISIBLE : View.GONE);
         messageText.setText(text);
         messageButton.setVisibility(button == null ? View.GONE : View.VISIBLE);
@@ -596,8 +636,8 @@ public final class MainActivity extends Activity {
     }
 
     private static String yearLabel(String y) { return y.equals(NONE) ? "Année inconnue" : y.endsWith("-") ? "Années " + y.substring(0, 4) : y; }
-    private static final String[][] LANGUAGES = {{"fr", "En français (sûr ou probable)"}, {"sure", "En français (sûr)"}, {"sub", "VOSTFR"}, {"other", "Autres langues"}, {NONE, "Langue inconnue"}};
-    private static final String[][] SORTS = {{"", "Ordre de la liste"}, {"new", "Année, récents d'abord"}, {"old", "Année, anciens d'abord"}, {"name", "Nom, de A à Z"}};
+    private static final String[][] LANGUAGES = {{"fr", "En français (sûr ou probable)"}, {"made", "Productions françaises"}, {"sure", "En français (sûr)"}, {"sub", "VOSTFR"}, {"other", "Autres langues"}, {NONE, "Langue inconnue"}};
+    private static final String[][] SORTS = {{"", "Ordre de la liste"}, {"new", "Année, récents d'abord"}, {"old", "Année, anciens d'abord"}, {"fame", "Les plus connus d'abord"}, {"name", "Nom, de A à Z"}};
     private static String languageLabel(String l) { for (String[] p : LANGUAGES) if (p[0].equals(l)) return p[1]; return ""; }
     private static String sortLabel(String l) { for (String[] p : SORTS) if (p[0].equals(l)) return p[1]; return ""; }
 
@@ -605,6 +645,7 @@ public final class MainActivity extends Activity {
     private static void order(List<Channel> l, String how) {
         if (how.equals("new")) Collections.sort(l, (a, b) -> b.year - a.year);
         else if (how.equals("old")) Collections.sort(l, (a, b) -> (a.year == 0 ? 9999 : a.year) - (b.year == 0 ? 9999 : b.year));
+        else if (how.equals("fame")) Collections.sort(l, (a, b) -> b.fame - a.fame);
         else if (how.equals("name")) Collections.sort(l, (a, b) -> a.searchKey().compareTo(b.searchKey()));
     }
 
@@ -670,6 +711,7 @@ public final class MainActivity extends Activity {
             if (!f.inGenre(c) || !f.inYears(c)) return;
             count(n, "");
             if (c.french >= French.LIKELY) count(n, "fr");
+            if (c.made) count(n, "made");
             count(n, c.french == French.YES ? "sure" : c.french == French.SUBTITLED ? "sub" : c.french == French.OTHER ? "other" : c.french == French.UNKNOWN ? NONE : "likely");
         }, n -> {
             List<Ui.Row> rows = new ArrayList<>();
@@ -688,7 +730,7 @@ public final class MainActivity extends Activity {
     private void sorting() {
         int films = 0, year = 0, kind = 0, spoken = 0;
         List<Channel> l = new ArrayList<>(lib.shows);
-        for (Channel c : lib.channels) if (c.type == Channel.MOVIE) l.add(c);
+        l.addAll(lib.films);
         for (Channel c : l) {
             films++;
             if (c.year > 0) year++;
@@ -696,7 +738,7 @@ public final class MainActivity extends Activity {
             if (c.french != French.UNKNOWN) spoken++;
         }
         String now = Sorter.status();
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Classement des films et séries").setMessage(String.format(Locale.FRENCH, "%,d films et séries\nAnnée connue : %,d\nGenre connu : %,d\nLangue connue ou devinée : %,d\n\n%s\n\nInformations : ton fournisseur et Wikidata. Le catalogue est lu sur cet appareil, ta liste n'est envoyée nulle part.",
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Classement des films et séries").setMessage(String.format(Locale.FRENCH, "%,d films et séries\nAnnée connue : %,d\nGenre connu : %,d\nLangue connue ou devinée : %,d\n\n%s\n\nInformations : ton fournisseur et Wikidata. Le catalogue est lu sur cet appareil, ta liste n'est envoyée nulle part. Quand une affiche ou un résumé manque, la page du film affiché est demandée à Wikipédia.",
                 films, year, kind, spoken, now.isEmpty() ? "Terminé." : now)).setNegativeButton("Fermer", null).setPositiveButton("Relancer", (d, w) -> { lib.classify(true); toast("Classement relancé"); });
         b.show();
     }
@@ -717,7 +759,7 @@ public final class MainActivity extends Activity {
 
     // ---- Items ----
 
-    private static final class Holder { ImageView logo, star; TextView letter, name, sub, badge; ProgressBar bar; }
+    private static final class Holder { Channel item; ImageView logo, star; TextView letter, name, sub, badge; ProgressBar bar; }
 
     private final BaseAdapter adapter = new BaseAdapter() {
         @Override public int getCount() { return section == RECORDINGS ? recordings.size() : shown.size(); }
@@ -765,45 +807,239 @@ public final class MainActivity extends Activity {
                 }
             } else {
                 Channel c = shown.get(i);
-                title = c.name;
                 Images.load(h.logo, h.letter, c, posters() ? Images.POSTER : Images.ROW);
-                StringBuilder b = new StringBuilder();
-                for (String k : c.countries) b.append(b.length() > 0 ? ", " : "").append(Countries.flag(k)).append(' ').append(Countries.label(k));
-                if (c.episodes != null) b.append(b.length() > 0 ? " · " : "").append(c.episodes.size()).append(c.episodes.size() > 1 ? " épisodes" : " épisode");
-                for (String k : c.groups) b.append(b.length() > 0 ? " · " : "").append(k);
-                sub = b.toString();
-                if (c.type != Channel.LIVE && c.show == null) {
-                    String about = (c.year > 0 ? String.valueOf(c.year) : "") + (c.year > 0 && c.genres != 0 ? " · " : "") + Genres.text(c.genres, 2);
-                    if (!about.isEmpty()) sub = about + (sub.isEmpty() ? "" : " · " + sub);
-                }
-                Recording had = Recorded.of(c);
-                int episodes = c.episodes == null ? 0 : Recorded.episodes(c);
-                String mine = had != null ? (Recorded.whole(had) ? "✓ " : "") + Recorded.label(c, had) : episodes > 0 ? "✓ " + episodes + (episodes > 1 ? " enregistrés" : " enregistré") : "";
-                if (h.badge != null) {
-                    h.badge.setText(had != null && !Recorded.whole(had) && had.percent >= 0 ? had.percent + " %" : mine);
-                    h.badge.setVisibility(mine.isEmpty() ? View.GONE : View.VISIBLE);
-                } else if (!mine.isEmpty()) sub = mine + (sub.isEmpty() ? "" : " · " + sub);
-                History.Entry e = c.type == Channel.LIVE && section != RESUME ? null : lib.history.get(c.url);
-                if (section == RESUME && e != null) {
-                    sub = e.duration == 0 ? "Épisode suivant" : "Reste " + Text.clock(e.duration - e.position);
-                }
-                if (h.bar != null) {
-                    h.bar.setVisibility(e != null && e.duration > 0 ? View.VISIBLE : View.GONE);
-                    if (e != null) h.bar.setProgress(e.percent());
-                }
-                if (RecordService.byUrl(c.url) != null) { mark = R.drawable.ic_record; red = true; }
-                else if (RecordService.queued(c.url) != null) mark = R.drawable.ic_history;
-                else if (lib.isFavorite(c)) mark = R.drawable.ic_star;
+                bind(h, c, section == RESUME);
+                return v;
             }
-            h.name.setText(title);
-            h.sub.setText(sub);
-            h.sub.setTextColor(red && section == RECORDINGS ? Ui.REC : Ui.MUTED);
-            h.letter.setText(title.trim().isEmpty() ? "?" : title.trim().substring(0, title.trim().offsetByCodePoints(0, 1)).toUpperCase(Locale.FRENCH));
-            h.star.setVisibility(mark == 0 ? View.GONE : View.VISIBLE);
-            if (mark != 0) h.star.setImageDrawable(Ui.icon(MainActivity.this, mark, red ? Ui.REC : Ui.ACCENT, 20));
+            finish(h, title, sub, mark, red);
             return v;
         }
     };
+
+    /** Everything but the picture. */
+    private void bind(Holder h, Channel c, boolean resume) {
+        h.item = c;
+        if (h.badge != null) h.logo.setScaleType(c.type == Channel.LIVE && !c.url.startsWith("file:") ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
+        boolean red = false;
+        int mark = 0;
+        StringBuilder b = new StringBuilder();
+        for (String k : c.countries) b.append(b.length() > 0 ? ", " : "").append(Countries.flag(k)).append(' ').append(Countries.label(k));
+        if (c.episodes != null) b.append(b.length() > 0 ? " · " : "").append(c.episodes.size()).append(c.episodes.size() > 1 ? " épisodes" : " épisode");
+        if (c.copies != null) b.append(b.length() > 0 ? " · " : "").append(c.copies.size()).append(" versions");
+        for (String k : c.groups) b.append(b.length() > 0 ? " · " : "").append(k);
+        String sub = b.toString();
+        if (c.type != Channel.LIVE && c.show == null) {
+            String about = (c.year > 0 ? String.valueOf(c.year) : "") + (c.year > 0 && c.genres != 0 ? " · " : "") + Genres.text(c.genres, 2);
+            if (!about.isEmpty()) sub = about + (sub.isEmpty() ? "" : " · " + sub);
+        }
+        Recording had = Recorded.of(c);
+        int episodes = c.episodes == null ? 0 : Recorded.episodes(c);
+        String mine = had != null ? (Recorded.whole(had) ? "✓ " : "") + Recorded.label(c, had) : episodes > 0 ? "✓ " + episodes + (episodes > 1 ? " enregistrés" : " enregistré") : "";
+        if (h.badge != null) {
+            h.badge.setText(had != null && !Recorded.whole(had) && had.percent >= 0 ? had.percent + " %" : mine);
+            h.badge.setVisibility(mine.isEmpty() ? View.GONE : View.VISIBLE);
+        } else if (!mine.isEmpty()) sub = mine + (sub.isEmpty() ? "" : " · " + sub);
+        History.Entry e = c.type == Channel.LIVE && !resume ? null : lib.history.of(c);
+        if (resume && e != null) {
+            sub = e.duration == 0 ? "Épisode suivant" : "Reste " + Text.clock(e.duration - e.position);
+        }
+        if (h.bar != null) {
+            h.bar.setVisibility(e != null && e.duration > 0 ? View.VISIBLE : View.GONE);
+            if (e != null) h.bar.setProgress(e.percent());
+        }
+        if (RecordService.of(c) != null) { mark = R.drawable.ic_record; red = true; }
+        else if (RecordService.waits(c)) mark = R.drawable.ic_history;
+        else if (lib.isFavorite(c)) mark = R.drawable.ic_star;
+        finish(h, c.name, sub, mark, red);
+    }
+
+    private void finish(Holder h, String title, String sub, int mark, boolean red) {
+        h.name.setText(title);
+        h.sub.setText(sub);
+        h.sub.setTextColor(red && section == RECORDINGS ? Ui.REC : Ui.MUTED);
+        h.letter.setText(title.trim().isEmpty() ? "?" : title.trim().substring(0, title.trim().offsetByCodePoints(0, 1)).toUpperCase(Locale.FRENCH));
+        h.star.setVisibility(mark == 0 ? View.GONE : View.VISIBLE);
+        if (mark != 0) h.star.setImageDrawable(Ui.icon(this, mark, red ? Ui.REC : Ui.ACCENT, 20));
+    }
+
+    // ---- Home ----
+
+    private static final class Shelf {
+        final String title;
+        final List<Channel> items;
+        final boolean resume;
+        final Runnable all;
+        LinearLayout line;
+        HorizontalScrollView scroll;
+        /** Null until the shelf comes near the screen. */
+        List<Holder> tiles;
+        int pictures;
+
+        Shelf(String title, List<Channel> items, boolean resume, Runnable all) { this.title = title; this.items = items; this.resume = resume; this.all = all; }
+    }
+
+    private ScrollView home;
+    private LinearLayout homeBox;
+    private int tileWidth, tileHeight, stride;
+    private List<Shelf> rows = new ArrayList<>();
+    /** What homeBox was made from. */
+    private List<Shelf> drawn = new ArrayList<>();
+
+    private static int today() { return (int) ((System.currentTimeMillis() + java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis())) / (24L * 3600 * 1000)); }
+
+    private View home(boolean tv, boolean wide) {
+        tileWidth = dp(tv ? 134 : wide ? 140 : 118);
+        View sample = poster(new Holder());
+        sample.measure(View.MeasureSpec.makeMeasureSpec(tileWidth, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        tileHeight = sample.getMeasuredHeight();
+        stride = tileHeight + dp(46);
+        homeBox = Ui.box(this, true);
+        homeBox.setPadding(0, 0, 0, dp(24));
+        home = new ScrollView(this);
+        home.addView(homeBox, new ViewGroup.LayoutParams(-1, -2));
+        home.setOnScrollChangeListener((v, x, y, ox, oy) -> near());
+        home.setVisibility(View.INVISIBLE);
+        drawn = new ArrayList<>();
+        return home;
+    }
+
+    private void shelves(Filter f, int number, String wanted) {
+        Filter resumed = new Filter(RESUME, "", ""), chosen = new Filter(FAVORITES, "", "");
+        List<String> seen = lib.history.seen();
+        int year = Calendar.getInstance().get(Calendar.YEAR), day = today();
+        App.FILTER.execute(() -> {
+            if (number != filterNumber) return;
+            List<Shelf> l = new ArrayList<>();
+            List<Channel> begun = resumed.items(), liked = chosen.items();
+            if (!begun.isEmpty()) l.add(new Shelf("Reprendre", first(begun), true, begun.size() > 20 ? () -> open(RESUME) : null));
+            if (!liked.isEmpty()) l.add(new Shelf("Favoris", first(liked), false, liked.size() > 20 ? () -> open(FAVORITES) : null));
+            if (f.filed) for (Shelves.Shelf x : Shelves.make(f.films, f.shows, watched(f, begun, seen), year, day)) l.add(new Shelf(x.title, x.items, false, x.type < 0 ? null : () -> all(x)));
+            App.UI.post(() -> {
+                if (number != filterNumber || section != HOME) return;
+                rows = l;
+                shown = new ArrayList<>();
+                shownFor = wanted;
+                adapter.notifyDataSetChanged();
+                showShelves(l);
+                describe();
+            });
+        });
+    }
+
+    private static List<Channel> first(List<Channel> l) { return l.size() > 20 ? new ArrayList<>(l.subList(0, 20)) : l; }
+
+    /** Films and series of this list that were watched, the last one first. */
+    private static List<Channel> watched(Filter f, List<Channel> begun, List<String> seen) {
+        Set<String> keys = new java.util.LinkedHashSet<>(seen);
+        for (Channel c : begun) if (c.show != null) keys.add(c.show); else if (c.film != null) keys.add(c.film);
+        Map<String, Channel> known = new HashMap<>();
+        for (Channel c : f.films) if (keys.contains(c.film)) known.put(c.film, c);
+        for (Channel c : f.shows) if (keys.contains(c.url)) known.put(c.url, c);
+        List<Channel> l = new ArrayList<>();
+        for (String k : keys) if (known.containsKey(k)) l.add(known.get(k));
+        return l;
+    }
+
+    /** Opens the section with the filters of this shelf. */
+    private void all(Shelves.Shelf x) {
+        genre = x.genre < 0 ? "" : String.valueOf(x.genre);
+        years = x.years;
+        language = x.made ? "made" : x.french ? "fr" : "";
+        sort = x.fame ? "fame" : "";
+        lib.prefs().edit().putString("genre", genre).putString("years", years).putString("language", language).putString("sort", sort).apply();
+        setCountry("");
+        open(x.type == Channel.SERIES ? SERIES : MOVIES);
+        tabs[section].requestFocus();
+    }
+
+    private static boolean same(List<Shelf> a, List<Shelf> b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) if (!a.get(i).title.equals(b.get(i).title) || !a.get(i).items.equals(b.get(i).items)) return false;
+        return true;
+    }
+
+    /** Only what changed is made again: the place on screen and the focus stay. */
+    private void showShelves(List<Shelf> l) {
+        if (same(l, drawn)) {
+            for (Shelf s : drawn) if (s.tiles != null) for (int i = 0; i < s.tiles.size(); i++) bind(s.tiles.get(i), s.items.get(i), s.resume);
+            near();
+            return;
+        }
+        View focus = home.hasFocus() ? home.findFocus() : null;
+        String url = focus != null && focus.getTag() instanceof Holder ? ((Holder) focus.getTag()).item.url : null;
+        homeBox.removeAllViews();
+        drawn = l;
+        for (Shelf s : l) {
+            s.tiles = null;
+            s.pictures = 0;
+            TextView t = Ui.line(this, s.title, 18, Ui.TEXT, true);
+            t.setGravity(Gravity.CENTER_VERTICAL);
+            t.setPadding(dp(4), 0, 0, 0);
+            homeBox.addView(t, Ui.lp(-1, dp(36), 0));
+            s.line = Ui.box(this, false);
+            s.scroll = new HorizontalScrollView(this);
+            s.scroll.setHorizontalScrollBarEnabled(false);
+            s.scroll.addView(s.line, new ViewGroup.LayoutParams(-2, -1));
+            s.scroll.setOnScrollChangeListener((v, x, y, ox, oy) -> pictures(s));
+            homeBox.addView(s.scroll, Ui.margin(Ui.lp(-1, tileHeight, 0), 0, 0, 0, dp(10)));
+        }
+        near();
+        if (focus == null) return;
+        // The poster that was chosen may have moved to another place.
+        View again = null;
+        for (Shelf s : l) if (again == null && s.tiles != null) for (int i = 0; i < s.tiles.size(); i++) if (s.items.get(i).url.equals(url)) { again = s.line.getChildAt(i); break; }
+        if (again == null && !l.isEmpty() && l.get(0).tiles != null) again = l.get(0).line.getChildAt(0);
+        if (again != null) again.requestFocus(); else tabs[section].requestFocus();
+    }
+
+    /** Makes the shelves that come near the screen, and gives back the pictures of those that are far. */
+    private void near() {
+        int h = home.getHeight() > 0 ? home.getHeight() : getResources().getDisplayMetrics().heightPixels, y = home.getScrollY();
+        for (int n = 0; n < drawn.size(); n++) {
+            Shelf s = drawn.get(n);
+            int top = n * stride;
+            if (top < y + h * 2 && top + stride > y - h) {
+                if (s.tiles == null) fill(s, n);
+                pictures(s);
+            } else if (s.pictures > 0 && (top > y + h * 4 || top + stride < y - h * 3)) {
+                for (Holder t : s.tiles) Images.drop(t.logo, t.letter);
+                s.pictures = 0;
+            }
+        }
+    }
+
+    private void fill(Shelf s, int n) {
+        s.tiles = new ArrayList<>();
+        // On a TV the title of the shelf has to come along with its posters.
+        View.OnFocusChangeListener follow = (v, on) -> { if (on) home.smoothScrollTo(0, n * stride); };
+        for (Channel c : s.items) {
+            Holder t = new Holder();
+            View v = poster(t);
+            v.setTag(t);
+            v.setClickable(true);
+            v.setFocusable(true);
+            v.setOnClickListener(x -> activate(c, s.items, s.resume));
+            v.setOnLongClickListener(x -> { menu(c, s.items, s.resume); return true; });
+            v.setOnFocusChangeListener(follow);
+            bind(t, c, s.resume);
+            s.tiles.add(t);
+            s.line.addView(v, Ui.margin(Ui.lp(tileWidth, -1, 0), 0, 0, dp(8), 0));
+        }
+        if (s.all == null) return;
+        TextView all = Ui.button(this, "Tout voir", R.drawable.ic_next, x -> s.all.run());
+        all.setOnFocusChangeListener(follow);
+        s.line.addView(all, Ui.lp(-2, -1, 0));
+    }
+
+    /** Only for the posters that can be seen, and the next few. */
+    private void pictures(Shelf s) {
+        if (s.tiles == null) return;
+        int w = s.scroll.getWidth() > 0 ? s.scroll.getWidth() : getResources().getDisplayMetrics().widthPixels;
+        for (int to = Math.min(s.tiles.size(), (s.scroll.getScrollX() + w) / (tileWidth + dp(8)) + 3); s.pictures < to; s.pictures++) {
+            Holder t = s.tiles.get(s.pictures);
+            Images.load(t.logo, t.letter, s.items.get(s.pictures), Images.POSTER);
+        }
+    }
 
     private View poster(Holder h) {
         LinearLayout l = Ui.box(this, true);
@@ -878,10 +1114,11 @@ public final class MainActivity extends Activity {
     private void activate(int i) {
         if (section == RECORDINGS) {
             if (i < recordings.size()) { if (recordings.get(i).paused()) menu(i); else play(recordings.get(i)); }
-        } else if (i < shown.size()) {
-            Channel c = shown.get(i);
-            if (section == RESUME) resume(c, false); else if (c.type == Channel.LIVE) playNow(i); else page(c);
-        }
+        } else if (i < shown.size()) activate(shown.get(i), shown, section == RESUME);
+    }
+
+    private void activate(Channel c, List<Channel> list, boolean resume) {
+        if (resume) resume(c, false); else if (c.type == Channel.LIVE) playNow(c, list); else page(c);
     }
 
     /** Series keep their list of episodes, so that the next one can follow. */
@@ -891,16 +1128,24 @@ public final class MainActivity extends Activity {
         Players.open(this, q, q.indexOf(c), restart);
     }
 
-    private void playNow(int i) {
-        Players.open(this, shown, i, false);
+    /** Live channels of the same list follow, to zap. */
+    private void playNow(Channel c, List<Channel> list) {
+        List<Channel> l = new ArrayList<>();
+        if (c.type == Channel.LIVE) { for (Channel o : list) if (o.type == Channel.LIVE) l.add(o); } else l.add(c.copies == null ? c : Films.best(c, kept(c)));
+        Players.open(this, l, Math.max(0, l.indexOf(c)), false);
     }
+
+    /** The version chosen before on the page of this film or series, or null. */
+    private String kept(Channel c) { return lib.prefs().getString("version:" + c.url, null); }
 
     private void page(Channel c) {
         // A single episode kept as favourite opens the page of its series.
         if (c.type == Channel.SERIES && c.episodes == null) {
             for (Channel s : lib.shows) if (s.episodes.contains(c)) { c = s; break; }
         }
-        DetailActivity.item = c;
+        // A film left before the end is one of its copies: the page shows them all, this one chosen.
+        DetailActivity.item = lib.entry(c);
+        DetailActivity.chosen = c;
         startActivity(new Intent(this, DetailActivity.class));
     }
 
@@ -967,8 +1212,11 @@ public final class MainActivity extends Activity {
             return;
         }
         if (i >= shown.size()) return;
-        Channel c = shown.get(i);
-        if (section == RESUME) {
+        menu(shown.get(i), shown, section == RESUME);
+    }
+
+    private void menu(Channel c, List<Channel> list, boolean resume) {
+        if (resume) {
             Ui.Menu m = new Ui.Menu(this, c.name).add("Reprendre", () -> resume(c, false)).add("Lire depuis le début", () -> resume(c, true)).add("Lire avec un lecteur externe", () -> Players.elsewhere(this, c));
             if (!c.url.startsWith("file:")) m.add("Ouvrir la fiche", () -> page(c));
             m.add("Retirer de cette liste", () -> {
@@ -978,15 +1226,17 @@ public final class MainActivity extends Activity {
             }).show();
             return;
         }
-        RecordService.Job j = RecordService.byUrl(c.url);
         Ui.Menu m = new Ui.Menu(this, c.name);
         if (c.type != Channel.LIVE) m.add("Ouvrir la fiche", () -> page(c));
-        if (c.episodes != null) {
+        if (c.copies != null) m.add("Lire", () -> playNow(c, list));
+        if (c.episodes != null || c.copies != null) {
+            own(this, m, c);
             m.add(lib.isFavorite(c) ? "Retirer des favoris" : "Ajouter aux favoris", () -> { lib.toggleFavorite(c); refresh(); });
             m.show();
             return;
         }
-        m.add("Lire", () -> playNow(i));
+        RecordService.Job j = RecordService.byUrl(c.url);
+        m.add("Lire", () -> playNow(c, list));
         own(this, m, c);
         m.add("Lire avec un lecteur externe", () -> Players.elsewhere(this, c));
         if (j != null) stopping(m, j);
@@ -1057,11 +1307,17 @@ public final class MainActivity extends Activity {
         });
     }
 
+    @Override public void onBackPressed() {
+        if (section == HOME && !query.isEmpty()) search.setText(""); else super.onBackPressed();
+    }
+
     @Override public boolean onKeyDown(int code, KeyEvent e) {
+        View f = getCurrentFocus();
+        if (code == KeyEvent.KEYCODE_MENU && f != null && f.getTag() instanceof Holder && home.hasFocus()) { f.performLongClick(); return true; }
         int i = grid.getSelectedItemPosition();
         if (grid.hasFocus() && i >= 0) {
             if (code == KeyEvent.KEYCODE_MENU) { menu(i); return true; }
-            if (code == KeyEvent.KEYCODE_MEDIA_RECORD && section != RECORDINGS && section != RESUME && i < shown.size() && shown.get(i).episodes == null) { record(this, shown.get(i)); return true; }
+            if (code == KeyEvent.KEYCODE_MEDIA_RECORD && section != RECORDINGS && section != RESUME && i < shown.size() && shown.get(i).episodes == null && shown.get(i).copies == null) { record(this, shown.get(i)); return true; }
         }
         return super.onKeyDown(code, e);
     }
@@ -1199,6 +1455,12 @@ public final class MainActivity extends Activity {
         });
         m.add("Cache des images", this::imageCache);
         m.add("Classement des films et séries", this::sorting);
+        m.add("Affiches manquantes sur Wikipédia : " + (Images.wikipedia() ? "oui" : "non"), () -> {
+            boolean now = !Images.wikipedia();
+            lib.prefs().edit().putBoolean("wikiPosters", now).apply();
+            toast(now ? "Les affiches manquantes seront cherchées sur Wikipédia" : "Wikipédia ne sera plus consultée pour les affiches");
+            refresh();
+        });
         m.add("Résumés plus complets (clé TMDB, facultatif)", () -> DetailActivity.askKey(this, () -> { }));
         m.add("Stockage des enregistrements", this::storage);
         m.add("Réception depuis un téléphone", () -> TvLink.settings(this));

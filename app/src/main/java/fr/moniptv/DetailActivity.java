@@ -25,6 +25,7 @@ import fr.moniptv.core.Catalog;
 import fr.moniptv.core.Channel;
 import fr.moniptv.core.Countries;
 import fr.moniptv.core.Details;
+import fr.moniptv.core.Films;
 import fr.moniptv.core.French;
 import fr.moniptv.core.History;
 import fr.moniptv.core.Shows;
@@ -40,10 +41,14 @@ import java.util.TreeSet;
 /** Page of a film or a series: summary, cast, trailer, and the episodes. */
 public final class DetailActivity extends Activity {
     /** Set by the caller just before starting. */
-    static Channel item;
+    static Channel item, chosen;
 
     private Channel content;
+    /** The copy of the film that the buttons are about. The film itself when there is only one, or for a series. */
+    private Channel copy;
     private Titles name;
+    /** Number in Wikidata, or 0. */
+    private int work;
     private Details details = new Details();
     private boolean loading = true;
     private String problem = "";
@@ -62,12 +67,18 @@ public final class DetailActivity extends Activity {
         super.onCreate(b);
         content = item;
         if (content == null) { finish(); return; }
+        copy = content.copies == null ? content : usualCopy();
         name = Titles.parse(content.name);
         if (name.title.isEmpty()) name.title = "?";
-        String[] fixed = prefs().getString("title:" + content.url, "").split("\n", 2);
+        work = content.work;
+        String corrected = prefs().getString("title:" + content.url, "");
+        // Corrected before the copies were gathered.
+        if (content.copies != null) for (Channel c : content.copies) if (corrected.isEmpty()) corrected = prefs().getString("title:" + c.url, "");
+        String[] fixed = corrected.split("\n", 2);
         if (!fixed[0].isEmpty()) {
             name.title = fixed[0];
             name.year = fixed.length > 1 ? number(fixed[1]) : 0;
+            work = 0; // the catalogue had recognised something else
         }
         build();
         load(false);
@@ -104,14 +115,14 @@ public final class DetailActivity extends Activity {
         loading = true;
         problem = "";
         int n = ++request;
-        String title = name.title, key = key(), url = series() ? content.episodes.get(0).url : content.url;
-        int year = name.year;
+        String title = name.title, key = key(), url = series() ? content.episodes.get(0).url : copy.url;
+        int year = name.year, number = work;
         boolean tv = series();
         File cache = new File(getFilesDir(), "details");
         App.IO.execute(() -> {
             Details d = new Details();
             String p = "";
-            try { d = Details.find(title, year, tv, url, key, cache, fresh); } catch (IOException | RuntimeException e) { p = Library.explain(e); } catch (OutOfMemoryError e) { p = "Mémoire insuffisante pour chercher les informations."; }
+            try { d = Details.find(title, year, tv, url, number, key, cache, fresh); } catch (IOException | RuntimeException e) { p = Library.explain(e); } catch (OutOfMemoryError e) { p = "Mémoire insuffisante pour chercher les informations."; }
             Details found = d;
             String why = p;
             App.UI.post(() -> {
@@ -173,6 +184,7 @@ public final class DetailActivity extends Activity {
         page.addView(head, Ui.lp(-1, -2, 0));
 
         LinearLayout below = wide ? text : page;
+        if (content.copies != null) versions(below);
         below.addView(buttons(wide), Ui.margin(Ui.lp(-1, -2, 0), 0, dp(16), 0, 0));
         if (loading) {
             ProgressBar w = new ProgressBar(this);
@@ -212,7 +224,7 @@ public final class DetailActivity extends Activity {
     }
 
     private View buttons(boolean wide) {
-        Channel first = series() ? next() : content;
+        Channel first = series() ? next() : copy;
         History.Entry place = App.me.library.history.get(first.url);
         boolean begun = place != null && place.position > 0;
         String play = (begun ? "Reprendre" : "Lire") + (series() && first.season + first.episode > 0 ? " " + label(first) : "") + (begun ? " à " + Text.clock(place.position) : "");
@@ -234,7 +246,7 @@ public final class DetailActivity extends Activity {
         TextView outside = Ui.button(this, "Lecteur externe", R.drawable.ic_tv, v -> outside(first));
         outside.setTag("outside");
         ownButton = Ui.button(this, "Lire l'enregistrement", R.drawable.ic_done, v -> {
-            Recording r = Recorded.of(content);
+            Recording r = mine();
             if (r != null) MainActivity.play(this, r);
         });
         ownButton.setTag("own");
@@ -256,22 +268,29 @@ public final class DetailActivity extends Activity {
         boolean on = App.me.library.isFavorite(content);
         favoriteButton.setText(on ? "Favori" : "Ajouter aux favoris");
         favoriteButton.setCompoundDrawables(Ui.icon(this, on ? R.drawable.ic_star : R.drawable.ic_star_border, on ? Ui.ACCENT : Ui.MUTED, 22), null, null, null);
-        boolean running = RecordService.byUrl(content.url) != null;
-        recordButton.setText(!running ? MainActivity.recordLabel(content) : RecordService.byUrl(content.url).canPause() ? "Pause ou arrêt du téléchargement" : "Arrêter l'enregistrement");
+        boolean running = RecordService.byUrl(copy.url) != null;
+        recordButton.setText(!running ? MainActivity.recordLabel(copy) : RecordService.byUrl(copy.url).canPause() ? "Pause ou arrêt du téléchargement" : "Arrêter l'enregistrement");
         recordButton.setCompoundDrawables(Ui.icon(this, running ? R.drawable.ic_stop : R.drawable.ic_record, Ui.REC, 22), null, null, null);
-        Recording r = Recorded.of(content);
+        Recording r = mine();
+        boolean other = r != null && copy != content && Recorded.of(copy) == null;
         int n = series() ? Recorded.episodes(content) : 0;
         ownButton.setVisibility(r == null ? View.GONE : View.VISIBLE);
         ownButton.setCompoundDrawables(Ui.icon(this, R.drawable.ic_done, Ui.DONE, 22), null, null, null);
         ownText.setVisibility(r == null && n == 0 ? View.GONE : View.VISIBLE);
-        ownText.setText(r != null ? (Recorded.whole(r) ? "✓ " : "") + Recorded.label(content, r) + " · " + Text.size(r.bytes) + " · " + new java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.FRENCH).format(new java.util.Date(r.started))
+        ownText.setText(r != null ? (Recorded.whole(r) ? "✓ " : "") + (other ? "Une autre version est ici : " + Recorded.label(content, r).toLowerCase(java.util.Locale.FRENCH) : Recorded.label(copy, r)) + " · " + Text.size(r.bytes) + " · " + new java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.FRENCH).format(new java.util.Date(r.started))
                 : "✓ " + n + (n > 1 ? " épisodes déjà enregistrés" : " épisode déjà enregistré"));
         if (series() && episodeList != null) showSeason();
     }
 
+    /** The recording of this copy, else of another one. */
+    private Recording mine() {
+        Recording r = Recorded.of(copy);
+        return r != null || copy == content ? r : Recorded.of(content);
+    }
+
     private void record() {
-        RecordService.Job j = RecordService.byUrl(content.url);
-        if (j != null) MainActivity.stopOrPause(this, j); else MainActivity.record(this, content);
+        RecordService.Job j = RecordService.byUrl(copy.url);
+        if (j != null) MainActivity.stopOrPause(this, j); else MainActivity.record(this, copy);
     }
 
     private void footer(LinearLayout page) {
@@ -279,7 +298,7 @@ public final class DetailActivity extends Activity {
         TextView fix = Ui.button(this, "Corriger le titre", R.drawable.ic_search, v -> correct());
         fix.setTag("fix");
         row.addView(fix, Ui.margin(Ui.lp(-2, -2, 0), 0, 0, dp(8), 0));
-        TextView spoken = Ui.button(this, French.LABELS[content.french], R.drawable.ic_subtitles, v -> language());
+        TextView spoken = Ui.button(this, French.LABELS[copy.french], R.drawable.ic_subtitles, v -> language());
         spoken.setTag("spoken");
         row.addView(spoken, Ui.margin(Ui.lp(-2, -2, 0), 0, 0, dp(8), 0));
         HorizontalScrollView s = new HorizontalScrollView(this);
@@ -294,15 +313,15 @@ public final class DetailActivity extends Activity {
     // ---- Language ----
 
     private void language() {
-        new Ui.Menu(this, "Langue : " + French.LABELS[content.french])
-                .add("Vérifier dans la vidéo", () -> listen(series() ? next() : content))
+        new Ui.Menu(this, "Langue : " + French.LABELS[copy.french])
+                .add("Vérifier dans la vidéo", () -> listen(series() ? next() : copy))
                 .add("C'est en français", () -> said(Catalog.SAID_YES))
                 .add("Ce n'est pas en français", () -> said(Catalog.SAID_NO))
                 .add("Laisser l'application décider", () -> said(Catalog.NOTHING)).show();
     }
 
     private void said(int what) {
-        Sorter.say(content, what);
+        Sorter.say(copy, what);
         App.UI.postDelayed(() -> { if (!isDestroyed()) build(); }, 700);
     }
 
@@ -378,18 +397,34 @@ public final class DetailActivity extends Activity {
         return "";
     }
 
+    /** The copy that was opened or chosen before; else the one on this device, the country of the filter, then French. */
+    private Channel usualCopy() {
+        Channel opened = chosen;
+        chosen = null;
+        if (opened != null) for (Channel c : content.copies) if (c.url.equals(opened.url)) return c;
+        String kept = prefs().getString("version:" + content.url, null);
+        if (kept != null) for (Channel c : content.copies) if (kept.equals(c.version)) return c;
+        History.Entry e = App.me.library.history.of(content);
+        if (e != null) for (Channel c : content.copies) if (c.url.equals(e.url)) return c;
+        for (Channel c : content.copies) if (Recorded.of(c) != null) return c;
+        return Films.best(content, null);
+    }
+
     private void versions(LinearLayout page) {
         List<String> all = Shows.versions(content);
         if (all.isEmpty()) return;
-        visible(); // settles the choice
-        all.add("");
+        if (series()) {
+            visible(); // settles the choice
+            all.add("");
+        } else version = copy.version;
         section(page, "Version");
         LinearLayout row = Ui.box(this, false);
         for (String v : all) {
             String flag = "";
-            for (Channel c : content.episodes) if (v.equals(c.version) && !c.country().isEmpty()) { flag = Countries.flag(c.country()) + "  "; break; }
+            for (Channel c : series() ? content.episodes : content.copies) if (v.equals(c.version) && !c.country().isEmpty()) { flag = Countries.flag(c.country()) + "  "; break; }
             TextView t = Ui.button(this, v.isEmpty() ? "Toutes" : flag + v, 0, x -> {
                 version = v;
+                if (!series()) for (Channel c : content.copies) if (v.equals(c.version)) copy = c;
                 rows = STEP;
                 prefs().edit().putString("version:" + content.url, v).apply();
                 build();
@@ -591,6 +626,7 @@ public final class DetailActivity extends Activity {
             if (s.isEmpty()) return;
             name.title = s;
             name.year = number(y.getText().toString());
+            work = 0;
             prefs().edit().putString("title:" + content.url, s + "\n" + name.year).apply();
             details = new Details();
             loading = true;

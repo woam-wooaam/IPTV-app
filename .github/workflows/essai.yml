@@ -1,0 +1,81 @@
+name: Essai sur émulateur
+
+# The real app on real Android versions, with a stand-in provider. Pictures go to the branch "captures/...", replaced each time.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['essai/**']
+
+concurrency:
+  group: essai-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  essai:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nom: tv-android11, genre: tv, image: 'system-images;android-30;android-tv;x86', appareil: tv_1080p }
+          - { nom: telephone-android14, genre: phone, image: 'system-images;android-34;google_apis;x86_64', appareil: pixel_5 }
+          - { nom: telephone-android7, genre: phone, image: 'system-images;android-24;google_apis;x86_64', appareil: 'Nexus 5' }
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Outils
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends openjdk-21-jdk-headless aapt apksigner zipalign zip \
+            android-sdk-platform-23 dalvik-exchange libasm-java android-framework-res libandroid-json-java ffmpeg
+          echo "JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64" >> "$GITHUB_ENV"
+          echo "/usr/lib/jvm/java-21-openjdk-amd64/bin" >> "$GITHUB_PATH"
+
+      - name: Compiler
+        run: bash build.sh
+
+      - name: Préparer la liste
+        run: |
+          mkdir -p "$RUNNER_TEMP/d" "$RUNNER_TEMP/shots"
+          curl -sSfL -o "$RUNNER_TEMP/c.gz" "https://github.com/$GITHUB_REPOSITORY/releases/download/catalogue/catalogue.txt.gz"
+          python3 tests/emulator/prepare.py "$RUNNER_TEMP/c.gz" "$RUNNER_TEMP/d"
+          ffmpeg -v error -f lavfi -i testsrc2=s=640x360:r=25 -f lavfi -i sine=f=440 -t 600 -c:v libx264 -preset veryfast -profile:v baseline -b:v 500k -c:a aac -movflags +faststart "$RUNNER_TEMP/d/video.mp4"
+          ffmpeg -v error -f lavfi -i color=c=teal:s=300x450 -frames:v 1 "$RUNNER_TEMP/d/poster.png"
+          ffmpeg -v error -f lavfi -i color=c=orange:s=300x120 -frames:v 1 "$RUNNER_TEMP/d/logo.png"
+
+      - name: Émulateur
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          SDK=$ANDROID_HOME; export PATH="$SDK/cmdline-tools/latest/bin:$SDK/emulator:$SDK/platform-tools:$PATH"
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install emulator platform-tools '${{ matrix.image }}' | tail -2
+          echo no | avdmanager create avd -n essai -k '${{ matrix.image }}' -d '${{ matrix.appareil }}' --force
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          nohup emulator -avd essai -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 -cores 3 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          for i in $(seq 100); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 4; done
+          adb shell getprop ro.build.version.release
+
+      - name: Essayer
+        run: |
+          nohup python3 tests/emulator/server.py "$RUNNER_TEMP/d" > /dev/null 2>&1 &
+          python3 tests/emulator/run.py ${{ matrix.genre }} "$RUNNER_TEMP/d" "$RUNNER_TEMP/shots" 2>&1 | tee "$RUNNER_TEMP/shots/journal.txt"
+          exit ${PIPESTATUS[0]}
+
+      - name: Garder les captures
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/shots"
+          tail -c 3000 "$RUNNER_TEMP/emulator.log" > emulateur.txt || true
+          for f in *.png; do ffmpeg -v error -y -i "$f" -vf scale=iw/2:-1 -q:v 4 "${f%.png}.jpg" && rm "$f"; done
+          git init -q -b c; git config user.name essai; git config user.email essai@users.noreply.github.com
+          git add -A; git commit -qm "Captures de ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" c:captures/${{ matrix.nom }}

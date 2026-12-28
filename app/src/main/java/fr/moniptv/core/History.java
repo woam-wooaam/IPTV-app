@@ -45,6 +45,9 @@ public final class History {
     private volatile String list = "";
     private final List<Entry> entries = new ArrayList<>();
     private int version;
+    /** Films and series watched for a while, last one first: Channel.film or Channel.show. */
+    private final List<String> seen = new ArrayList<>();
+    private static final long WATCHED = 300_000;
 
     public History(File f) {
         file = f;
@@ -52,6 +55,11 @@ public final class History {
             JSONArray a = new JSONArray(new String(Http.readAll(in, 5_000_000), StandardCharsets.UTF_8));
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
+                if (o.has("seen")) { // the last one, so that earlier versions of the app read the others
+                    JSONArray s = o.getJSONArray("seen");
+                    for (int k = 0; k < s.length(); k++) seen.add(s.getString(k));
+                    continue;
+                }
                 Entry e = new Entry();
                 e.url = o.getString("url");
                 e.name = o.optString("name");
@@ -74,6 +82,15 @@ public final class History {
     public synchronized int version() { return version; }
     public synchronized List<Entry> list() { return new ArrayList<>(entries); }
 
+    public synchronized List<String> seen() { return new ArrayList<>(seen); }
+
+    /** Same as get(), for an entry that may stand for several copies of a film. */
+    public synchronized Entry of(Channel c) {
+        if (c.copies == null) return get(c.url);
+        for (Entry e : entries) for (Channel o : c.copies) if (e.url.equals(o.url)) return e;
+        return null;
+    }
+
     public synchronized Entry get(String url) {
         for (Entry e : entries) if (e.url.equals(url)) return e;
         return null;
@@ -92,6 +109,13 @@ public final class History {
     /** next: the following episode, or null. */
     public synchronized void update(Channel c, long position, long duration, Channel next) {
         if (duration <= 0) return;
+        String work = c.show != null ? c.show : c.film;
+        if (work != null && (position >= WATCHED || finished(position, duration)) && (seen.isEmpty() || !seen.get(0).equals(work))) {
+            seen.remove(work);
+            seen.add(0, work);
+            if (seen.size() > 20) seen.remove(20);
+            version++;
+        }
         Entry old = get(c.url);
         if (finished(position, duration)) {
             remove(c);
@@ -164,6 +188,7 @@ public final class History {
         try {
             for (Entry e : entries) a.put(new JSONObject().put("url", e.url).put("name", e.name).put("logo", e.logo).put("show", e.show).put("agent", e.userAgent)
                     .put("referrer", e.referrer).put("type", e.type).put("list", e.list).put("country", e.country).put("position", e.position).put("duration", e.duration));
+            if (!seen.isEmpty()) a.put(new JSONObject().put("seen", new JSONArray(seen)));
             try (OutputStream o = new FileOutputStream(tmp)) { o.write(a.toString().getBytes(StandardCharsets.UTF_8)); }
             tmp.renameTo(file);
         } catch (IOException | JSONException e) { tmp.delete(); }

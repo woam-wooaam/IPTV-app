@@ -23,6 +23,9 @@ public class App extends android.content.Context {
         String activeList() { return "A"; }
         public volatile java.util.List<fr.moniptv.core.Channel> shows = new java.util.ArrayList<>();
         public final java.util.concurrent.atomic.AtomicInteger told = new java.util.concurrent.atomic.AtomicInteger();
+        public volatile java.util.List<fr.moniptv.core.Channel> films = new java.util.ArrayList<>();
+        public volatile boolean filed;
+        void filed(java.util.List<fr.moniptv.core.Channel> of, java.util.List<fr.moniptv.core.Channel> l) { if (l != null) films = l; filed = true; }
         void classified() { told.incrementAndGet(); }
     }
     public java.io.File getFilesDir() { return files; }

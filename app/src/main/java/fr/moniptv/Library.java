@@ -61,6 +61,10 @@ public final class Library {
     public List<Channel> channels = Collections.emptyList();
     /** One entry per series, made from the episodes in channels. */
     public List<Channel> shows = Collections.emptyList();
+    /** One entry per film: its line, or an entry with several copies. See Films. */
+    public List<Channel> films = Collections.emptyList();
+    /** False while films still holds one entry per line. */
+    public boolean filed;
     /** True while shows is being made. */
     public boolean gathering;
     /** Changes whenever channels, shows or favourites do. */
@@ -188,13 +192,17 @@ public final class Library {
         loginProblem = false;
         channels = Collections.emptyList();
         shows = Collections.emptyList();
-        gathering = false;
+        films = Collections.emptyList();
+        filed = gathering = false;
         changed();
     }
 
     private void end(List<Channel> l, String err) {
         loading = false;
         channels = l;
+        films = new ArrayList<>();
+        for (Channel c : l) if (c.type == Channel.MOVIE) films.add(c);
+        filed = films.isEmpty();
         if (l.isEmpty()) shows = Collections.emptyList();
         error = err;
         changed();
@@ -301,6 +309,20 @@ public final class Library {
     public void classify(boolean again) {
         Playlist p = active();
         if (p != null && !channels.isEmpty() && !gathering) Sorter.start(channels, shows, p.id, file(p), again);
+    }
+
+    /** The films of this list, gathered; null when that failed: they stay line by line. */
+    void filed(List<Channel> of, List<Channel> l) {
+        if (of != channels) return;
+        if (l != null) films = l;
+        filed = true;
+        changed();
+    }
+
+    /** The entry with all copies of this film, or the line itself. */
+    public Channel entry(Channel c) {
+        if (c.film != null && c.copies == null) for (Channel f : films) if (f.copies != null && f.url.equals(c.film)) return f;
+        return c;
     }
 
     /** New years, kinds or languages are known. */

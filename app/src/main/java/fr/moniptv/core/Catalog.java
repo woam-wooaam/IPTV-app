@@ -23,6 +23,8 @@ public final class Catalog {
 
     public static final class Info {
         public int year, genres, titles;
+        /** Number of Wikipedias that write about it, and its number in Wikidata. 0 when unknown. */
+        public int fame, id;
         /** Original language, two letters, or an empty text. */
         public String language = "";
         /** Day of the file of Facts that was searched, 0 for never. */
@@ -36,6 +38,7 @@ public final class Catalog {
             if (genres == 0) genres = o.genres;
             if (titles == 0) titles = o.titles;
             if (language.isEmpty()) language = o.language;
+            if (o.id > 0) { id = o.id; fame = o.fame; }
             asked = Math.max(asked, o.asked);
         }
     }
@@ -58,6 +61,10 @@ public final class Catalog {
                 i.titles = Integer.parseInt(p[4]);
                 i.language = p[5];
                 i.asked = Integer.parseInt(p[6]);
+                if (p.length > 8) {
+                    i.fame = Integer.parseInt(p[7]);
+                    i.id = Integer.parseInt(p[8]);
+                }
                 infos.put(p[1], i);
             } catch (RuntimeException e) { /* a damaged line */ }
         } catch (IOException e) { /* starts again */ }
@@ -101,7 +108,7 @@ public final class Catalog {
     }
 
     /** The key under which a film or a whole series is described. */
-    public static String key(Channel c) { return c.episodes != null ? c.url : c.type == Channel.MOVIE ? Shows.id(c) : null; }
+    public static String key(Channel c) { return c.copies != null ? key(c.copies.get(0)) : c.episodes != null ? c.url : c.type == Channel.MOVIE ? Shows.id(c) : null; }
 
     public synchronized void save() {
         if (!changed) return;
@@ -110,7 +117,7 @@ public final class Catalog {
             for (Map.Entry<String, Integer> e : heard.entrySet()) w.write("H\t" + e.getKey() + "\t" + e.getValue() + "\n");
             for (Map.Entry<String, Info> e : infos.entrySet()) {
                 Info i = e.getValue();
-                w.write("I\t" + e.getKey().replace('\t', ' ') + "\t" + i.year + "\t" + i.genres + "\t" + i.titles + "\t" + i.language + "\t" + i.asked + "\n");
+                w.write("I\t" + e.getKey().replace('\t', ' ') + "\t" + i.year + "\t" + i.genres + "\t" + i.titles + "\t" + i.language + "\t" + i.asked + "\t" + i.fame + "\t" + i.id + "\n");
             }
         } catch (IOException e) { tmp.delete(); return; }
         if (tmp.renameTo(file)) changed = false;
@@ -132,6 +139,9 @@ public final class Catalog {
         if (g == 0) for (String s : c.groups) g |= Genres.of(s);
         c.genres = g;
         c.year = (short) (n.year > 0 ? n.year : i == null ? 0 : i.year);
+        c.fame = (short) (i == null ? 0 : i.fame);
+        c.work = i == null ? 0 : i.id;
+        c.made = i != null && i.language.equals("fr");
         c.french = (byte) French.of(c, n.title, i, heard(c));
     }
 }

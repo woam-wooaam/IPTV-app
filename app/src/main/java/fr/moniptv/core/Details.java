@@ -30,11 +30,13 @@ import org.json.JSONObject;
  */
 public final class Details {
     /** Replaced in tests. */
-    public static String tmdb = "https://api.themoviedb.org/3", wikipedia = "https://fr.wikipedia.org/w/api.php";
+    public static String tmdb = "https://api.themoviedb.org/3", wikipedia = "https://fr.wikipedia.org/w/api.php", english = "https://en.wikipedia.org/w/api.php", wikidata = "https://www.wikidata.org/w/api.php";
     private static final String PICTURES = "https://image.tmdb.org/t/p/";
     private static final long MONTH = 30L * 24 * 3600 * 1000;
     private static final Pattern XTREAM = Pattern.compile("^(https?://[^/]+)/(movie|series)/([^/]+)/([^/]+)/(\\d+)(?:\\.\\w+)?$");
     private static final Pattern YOUTUBE = Pattern.compile("(?:v=|youtu\\.be/|embed/|^)([A-Za-z0-9_-]{11})(?:$|[?&#])");
+    /** The first paragraph of the plot. */
+    private static final Pattern STORY = Pattern.compile("(?m)^==+ *(?:Synopsis|Résumé|Intrigue|Argument|Histoire|Résumé détaillé|Présentation générale)[^=\\n]*==+ *\\n+(?:==+[^=\\n]*==+ *\\n+)?([^=\\n][^\\n]*)");
     private static final Pattern YEAR = Pattern.compile("\\b((?:19|20)\\d{2})\\b");
     private static final long DAY = 24L * 3600 * 1000, MAX_LIST = 80_000_000;
     /** Providers that did not give their list of series since the start: not asked again. */
@@ -55,9 +57,11 @@ public final class Details {
 
     // ---- Search ----
 
-    /** url: address of the content, or of any episode. Never returns null; isEmpty() means not recognised. */
-    public static Details find(String title, int year, boolean series, String url, String key, File cache, boolean fresh) throws IOException {
-        File f = new File(cache, Integer.toHexString((Titles.key(title) + "|" + year + "|" + series + "|" + !key.isEmpty()).hashCode()) + "_" + title.length() + ".json");
+    public static Details find(String title, int year, boolean series, String url, String key, File cache, boolean fresh) throws IOException { return find(title, year, series, url, 0, key, cache, fresh); }
+
+    /** url: address of the content, or of any episode. work: number in Wikidata, or 0. Never returns null; isEmpty() means not recognised. */
+    public static Details find(String title, int year, boolean series, String url, int work, String key, File cache, boolean fresh) throws IOException {
+        File f = new File(cache, Integer.toHexString((Titles.key(title) + "|" + year + "|" + series + "|" + !key.isEmpty() + (work > 0 ? "|Q" + work : "")).hashCode()) + "_" + title.length() + ".json");
         if (!fresh && f.exists() && System.currentTimeMillis() - f.lastModified() < MONTH) {
             Details d = read(f);
             if (d != null) return d;
@@ -71,6 +75,12 @@ public final class Details {
             try { d.tmdb(title, year > 0 ? year : provider.year, series, id, key); } catch (IOException e) { problem = e; } catch (JSONException e) { problem = new IOException("Réponse TMDB illisible"); }
         }
         d.complete(provider);
+        if (work > 0 && (d.summary.isEmpty() || d.poster.isEmpty())) {
+            Details w = new Details();
+            try { w.article(work, d.summary.isEmpty()); } catch (IOException e) { problem = e; } catch (JSONException e) { /* nothing to read */ }
+            d.complete(w);
+            if (d.notice.isEmpty()) d.notice = w.notice;
+        }
         if (d.summary.isEmpty()) {
             Details w = new Details();
             try { w.wikipedia(title, year > 0 ? year : d.year, series); } catch (IOException e) { if (problem == null) problem = e; } catch (JSONException e) { /* not found */ }
@@ -329,6 +339,60 @@ public final class Details {
 
     // ---- Wikipedia ----
 
+    /** Titles of the French and English articles about this work, empty when there is none. */
+    private static String[] articles(int work) throws IOException, JSONException {
+        JSONObject e = new JSONObject(get(wikidata + "?action=wbgetentities&format=json&formatversion=2&props=sitelinks&sitefilter=frwiki%7Cenwiki&ids=Q" + work, "")).optJSONObject("entities");
+        e = e == null ? null : e.optJSONObject("Q" + work);
+        e = e == null ? null : e.optJSONObject("sitelinks");
+        String[] t = {"", ""};
+        for (int i = 0; e != null && i < 2; i++) if (e.optJSONObject(i == 0 ? "frwiki" : "enwiki") != null) t[i] = str(e.getJSONObject(i == 0 ? "frwiki" : "enwiki"), "title");
+        return t;
+    }
+
+    /** Picture at the top of an article: for a film, nearly always its poster on the English one. */
+    private static String picture(String api, String title) throws IOException, JSONException {
+        if (title.isEmpty()) return "";
+        JSONObject q = new JSONObject(get(api + "?action=query&format=json&formatversion=2&redirects=1&prop=pageimages&piprop=thumbnail&pithumbsize=500&pilicense=any&titles=" + enc(title), "")).optJSONObject("query");
+        for (JSONObject p : list(q == null ? null : q.optJSONArray("pages"))) {
+            JSONObject i = p.optJSONObject("thumbnail");
+            // Wide pictures are stills, portraits or logos.
+            if (i != null && i.optInt("height") > i.optInt("width")) return str(i, "source");
+        }
+        return "";
+    }
+
+    /** Poster of a film or series known by its number in Wikidata, or an empty text. */
+    public static String poster(int work) throws IOException {
+        try {
+            String[] t = articles(work);
+            String p = picture(english, t[1]);
+            return p.isEmpty() ? picture(wikipedia, t[0]) : p;
+        } catch (JSONException e) { return ""; }
+    }
+
+    /** The article itself, known without searching: no other film of the same name can be taken for it. */
+    private void article(int work, boolean text) throws IOException, JSONException {
+        String[] t = articles(work);
+        poster = picture(english, t[1]);
+        if (poster.isEmpty()) poster = picture(wikipedia, t[0]);
+        if (text && !t[0].isEmpty()) read(wikipedia + "?action=query&format=json&formatversion=2&redirects=1&explaintext=1&exsectionformat=wiki&prop=extracts&titles=" + enc(t[0]), true);
+        if (text && summary.isEmpty() && !t[1].isEmpty()) {
+            read(english + "?action=query&format=json&formatversion=2&redirects=1&explaintext=1&exintro=1&prop=extracts&titles=" + enc(t[1]), false);
+            if (!summary.isEmpty()) notice = "Résumé disponible seulement en anglais.";
+        }
+        if (!isEmpty()) source = "Wikipédia (CC BY-SA)";
+    }
+
+    private void read(String url, boolean story) throws IOException, JSONException {
+        JSONObject q = new JSONObject(get(url, "")).optJSONObject("query");
+        for (JSONObject p : list(q == null ? null : q.optJSONArray("pages"))) {
+            String all = str(p, "extract");
+            Matcher m = STORY.matcher(all);
+            int end = all.indexOf("\n==");
+            summary = story && m.find() && m.group(1).length() > 60 ? start(m.group(1), 600) : start(end < 0 ? all : all.substring(0, end), 700);
+        }
+    }
+
     private void wikipedia(String t, int y, boolean series) throws IOException, JSONException {
         String common = wikipedia + "?action=query&format=json&formatversion=2&redirects=1";
         JSONObject q = new JSONObject(get(common + "&generator=search&gsrlimit=8&gsrsearch=" + enc(t + (series ? " série télévisée" : " film") + (y > 0 ? " " + y : ""))
@@ -355,7 +419,7 @@ public final class Details {
         // The story itself is in a section of the article; only its beginning is shown, the rest tells the ending.
         q = new JSONObject(get(common + "&prop=extracts&explaintext=1&exsectionformat=wiki&pageids=" + page.getLong("pageid"), "")).optJSONObject("query");
         for (JSONObject p : list(q == null ? null : q.optJSONArray("pages"))) {
-            Matcher m = Pattern.compile("(?m)^==+ *(?:Synopsis|Résumé|Intrigue|Argument|Histoire|Résumé détaillé|Présentation générale)[^=\\n]*==+ *\\n+(?:==+[^=\\n]*==+ *\\n+)?([^=\\n][^\\n]*)").matcher(str(p, "extract"));
+            Matcher m = STORY.matcher(str(p, "extract"));
             if (m.find() && m.group(1).length() > 60) summary = start(m.group(1), 600);
         }
     }
@@ -410,7 +474,7 @@ public final class Details {
         Auth a = key.startsWith("eyJ") ? Auth.bearer(new java.net.URL(url), key) : null;
         HttpURLConnection c;
         try {
-            c = new Http(url.startsWith(wikipedia) ? Http.CONTACT_AGENT : null, null, a).open(url, -1, -1);
+            c = new Http(url.startsWith(wikipedia) || url.startsWith(english) || url.startsWith(wikidata) ? Http.CONTACT_AGENT : null, null, a).open(url, -1, -1);
         } catch (Http.StatusException e) {
             if (e.code == 401 && !key.isEmpty()) throw new BadKey();
             throw e;
