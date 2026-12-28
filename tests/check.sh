@@ -1,0 +1,1 @@
+for d in $1/r*; do echo "== $d $(ls $d | tr '\n' ' ')"; for f in $d/index.m3u8 $d/video-001.*; do [ -f $f ] && echo "$(basename $f): $(ffprobe -v error -allowed_extensions ALL -show_entries format=duration:stream=codec_name -of csv=p=0 $f 2>&1 | tr '\n' ' ') lignes d'erreur decode: $(ffmpeg -v error -allowed_extensions ALL -i $f -f null - 2>&1 | wc -l)"; done; done

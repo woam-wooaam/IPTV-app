@@ -1,0 +1,127 @@
+F android/media/MediaCodecInfo$CodecProfileLevel AACObjectXHE I 42
+F android/media/MediaCodecInfo$CodecProfileLevel AACObjectERScalable I 20
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Profile0 I 1
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Profile1 I 2
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Profile2 I 4
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Profile3 I 8
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Profile2HDR I 4096
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Profile3HDR I 8192
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Profile2HDR10Plus I 16384
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Profile3HDR10Plus I 32768
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Level1 I 1
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Level11 I 2
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Level2 I 4
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Level21 I 8
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Level3 I 16
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Level31 I 32
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Level4 I 64
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Level41 I 128
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Level5 I 256
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Level51 I 512
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Level52 I 1024
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Level6 I 2048
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Level61 I 4096
+F android/media/MediaCodecInfo$CodecProfileLevel VP9Level62 I 8192
+F android/media/MediaCodecInfo$CodecProfileLevel DolbyVisionProfileDvavPer I 1
+F android/media/MediaCodecInfo$CodecProfileLevel DolbyVisionProfileDvavPen I 2
+F android/media/MediaCodecInfo$CodecProfileLevel DolbyVisionProfileDvheDer I 4
+F android/media/MediaCodecInfo$CodecProfileLevel DolbyVisionProfileDvheDen I 8
+F android/media/MediaCodecInfo$CodecProfileLevel DolbyVisionProfileDvheDtr I 16
+F android/media/MediaCodecInfo$CodecProfileLevel DolbyVisionProfileDvheStn I 32
+F android/media/MediaCodecInfo$CodecProfileLevel DolbyVisionProfileDvheDth I 64
+F android/media/MediaCodecInfo$CodecProfileLevel DolbyVisionProfileDvheDtb I 128
+F android/media/MediaCodecInfo$CodecProfileLevel DolbyVisionProfileDvheSt I 256
+F android/media/MediaCodecInfo$CodecProfileLevel DolbyVisionProfileDvavSe I 512
+F android/media/MediaCodecInfo$CodecProfileLevel DolbyVisionLevelHd24 I 1
+F android/media/MediaCodecInfo$CodecProfileLevel DolbyVisionLevelHd30 I 2
+F android/media/MediaCodecInfo$CodecProfileLevel DolbyVisionLevelFhd24 I 4
+F android/media/MediaCodecInfo$CodecProfileLevel DolbyVisionLevelFhd30 I 8
+F android/media/MediaCodecInfo$CodecProfileLevel DolbyVisionLevelFhd60 I 16
+F android/media/MediaCodecInfo$CodecProfileLevel DolbyVisionLevelUhd24 I 32
+F android/media/MediaCodecInfo$CodecProfileLevel DolbyVisionLevelUhd30 I 64
+F android/media/MediaCodecInfo$CodecProfileLevel DolbyVisionLevelUhd48 I 128
+F android/media/MediaCodecInfo$CodecProfileLevel DolbyVisionLevelUhd60 I 256
+F android/media/MediaCodecInfo$CodecProfileLevel AV1ProfileMain8 I 1
+F android/media/MediaCodecInfo$CodecProfileLevel AV1ProfileMain10 I 2
+F android/media/MediaCodecInfo$CodecProfileLevel AV1ProfileMain10HDR10 I 4096
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level2 I 1
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level21 I 2
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level22 I 4
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level23 I 8
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level3 I 16
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level31 I 32
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level32 I 64
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level33 I 128
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level4 I 256
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level41 I 512
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level42 I 1024
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level43 I 2048
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level5 I 4096
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level51 I 8192
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level52 I 16384
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level53 I 32768
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level6 I 65536
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level61 I 131072
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level62 I 262144
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level63 I 524288
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level7 I 1048576
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level71 I 2097152
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level72 I 4194304
+F android/media/MediaCodecInfo$CodecProfileLevel AV1Level73 I 8388608
+F android/media/MediaCodec PARAMETER_KEY_HDR10_PLUS_INFO S hdr10-plus-info
+F android/media/MediaCodec CRYPTO_MODE_AES_CBC I 2
+F android/telephony/TelephonyManager NETWORK_TYPE_GSM I 16
+F android/telephony/TelephonyManager NETWORK_TYPE_TD_SCDMA I 17
+F android/telephony/TelephonyManager NETWORK_TYPE_IWLAN I 18
+F android/telephony/TelephonyManager NETWORK_TYPE_NR I 20
+F android/media/MediaFormat KEY_HDR_STATIC_INFO S hdr-static-info
+F android/media/MediaFormat KEY_COLOR_TRANSFER S color-transfer
+F android/media/MediaFormat KEY_COLOR_STANDARD S color-standard
+F android/media/MediaFormat KEY_COLOR_RANGE S color-range
+F android/media/MediaFormat COLOR_TRANSFER_ST2084 I 6
+F android/media/MediaFormat COLOR_TRANSFER_SDR_VIDEO I 3
+F android/media/MediaFormat COLOR_TRANSFER_HLG I 7
+F android/media/MediaFormat COLOR_STANDARD_BT709 I 1
+F android/media/MediaFormat COLOR_STANDARD_BT601_PAL I 2
+F android/media/MediaFormat COLOR_STANDARD_BT2020 I 6
+F android/media/MediaFormat COLOR_RANGE_LIMITED I 2
+F android/media/MediaFormat COLOR_RANGE_FULL I 1
+F android/app/NotificationManager IMPORTANCE_UNSPECIFIED I -1000
+F android/app/NotificationManager IMPORTANCE_NONE I 0
+F android/app/NotificationManager IMPORTANCE_MIN I 1
+F android/app/NotificationManager IMPORTANCE_LOW I 2
+F android/app/NotificationManager IMPORTANCE_DEFAULT I 3
+F android/app/NotificationManager IMPORTANCE_HIGH I 4
+F android/content/pm/PackageManager FEATURE_VR_MODE_HIGH_PERFORMANCE S android.hardware.vr.high_performance
+F android/media/AudioFormat ENCODING_MP3 I 9
+F android/media/AudioFormat ENCODING_E_AC3_JOC I 18
+F android/media/AudioFormat ENCODING_DOLBY_TRUEHD I 14
+F android/media/AudioFormat ENCODING_AC4 I 17
+F android/media/AudioAttributes USAGE_ASSISTANT I 16
+F android/media/AudioAttributes ALLOW_CAPTURE_BY_ALL I 1
+F android/media/AudioAttributes ALLOW_CAPTURE_BY_SYSTEM I 2
+F android/media/AudioAttributes ALLOW_CAPTURE_BY_NONE I 3
+F android/media/AudioManager AUDIOFOCUS_NONE I 0
+E java/lang/annotation/ElementType TYPE_USE
+E java/lang/annotation/ElementType TYPE_PARAMETER
+M android/media/MediaCodec$CryptoInfo setPattern (Landroid/media/MediaCodec$CryptoInfo$Pattern;)V
+N android/media/MediaCodec$CryptoInfo android/media/MediaCodec$CryptoInfo$Pattern Pattern
+M android/media/AudioManager requestAudioFocus (Landroid/media/AudioFocusRequest;)I
+M android/media/AudioManager abandonAudioFocusRequest (Landroid/media/AudioFocusRequest;)I
+M android/app/NotificationManager createNotificationChannel (Landroid/app/NotificationChannel;)V
+M android/app/Notification$Builder <init> (Landroid/content/Context;Ljava/lang/String;)V
+A android/content/Context startForegroundService (Landroid/content/Intent;)Landroid/content/ComponentName;
+M android/content/ContextWrapper startForegroundService (Landroid/content/Intent;)Landroid/content/ComponentName;
+M android/media/AudioAttributes$Builder setAllowedCapturePolicy (I)Landroid/media/AudioAttributes$Builder;
+M android/net/ConnectivityManager registerDefaultNetworkCallback (Landroid/net/ConnectivityManager$NetworkCallback;)V
+M android/media/MediaCodecInfo isVendor ()Z
+M android/media/MediaCodecInfo isSoftwareOnly ()Z
+M android/media/MediaCodecInfo isHardwareAccelerated ()Z
+M android/media/MediaCodecInfo isAlias ()Z
+M android/media/MediaDrm getMetrics ()Landroid/os/PersistableBundle;
+M android/content/res/Configuration getLocales ()Landroid/os/LocaleList;
+M android/security/NetworkSecurityPolicy isCleartextTrafficPermitted (Ljava/lang/String;)Z
+M android/net/ConnectivityManager$NetworkCallback onBlockedStatusChanged (Landroid/net/Network;Z)V
+M android/content/pm/PackageManager canRequestPackageInstalls ()Z
+F android/content/pm/PackageManager GET_SIGNING_CERTIFICATES I 134217728
+V android/content/pm/PackageInfo signingInfo Landroid/content/pm/SigningInfo;

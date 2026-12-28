@@ -1,0 +1,3 @@
+- Son : décodeurs Dolby AC3, E-AC3, TrueHD, DTS et MPEG intégrés
+- Vignettes : logos manquants retrouvés, affiches pour films et séries, image pour chaque enregistrement
+- Mises à jour proposées dans l'application

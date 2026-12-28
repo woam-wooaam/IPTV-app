@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">Mon IPTV</string>
+    <color name="bg">#FF10151F</color>
+    <color name="panel">#FF18202E</color>
+    <color name="accent">#FFFFC145</color>
+    <style name="App" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:alertDialogTheme">@style/Dialog</item>
+    </style>
+    <style name="Dialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:colorBackgroundFloating">@color/panel</item>
+        <item name="android:colorBackground">@color/panel</item>
+    </style>
+    <style name="Player" parent="App">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+</resources>

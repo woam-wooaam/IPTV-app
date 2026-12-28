@@ -1,0 +1,320 @@
+package fr.moniptv;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.widget.Toast;
+import fr.moniptv.core.Access;
+import fr.moniptv.core.Auth;
+import fr.moniptv.core.Channel;
+import fr.moniptv.core.Http;
+import fr.moniptv.core.LogoIndex;
+import fr.moniptv.core.M3uParser;
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.UnknownHostException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** Playlists, their channels and the favourites. All methods run on the main thread. */
+public final class Library {
+    public static final class Playlist {
+        public String id, name, url;
+        /** Empty when the list needs no login. */
+        public String user = "", password = "";
+        public long updated;
+    }
+
+    private static final long DAY = 24L * 3600 * 1000;
+
+    private final Context ctx;
+    private final SharedPreferences prefs;
+    private final List<Playlist> playlists = new ArrayList<>();
+    private final Set<String> favorites;
+    private String activeId;
+    private int loadNumber;
+
+    public List<Channel> channels = Collections.emptyList();
+    public boolean loading;
+    public String error;
+    /** True when the server refused access: the screen then offers to type the login. */
+    public boolean loginProblem;
+    /** Called on the main thread when channels, loading or error changed. */
+    public Runnable listener;
+
+    Library(Context c) {
+        ctx = c;
+        prefs = c.getSharedPreferences("app", Context.MODE_PRIVATE);
+        favorites = new HashSet<>(prefs.getStringSet("favorites", Collections.<String>emptySet()));
+        activeId = prefs.getString("active", null);
+        try {
+            JSONArray a = new JSONArray(prefs.getString("playlists", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.getJSONObject(i);
+                Playlist p = new Playlist();
+                p.id = o.getString("id");
+                p.name = o.getString("name");
+                p.url = o.optString("url", "");
+                p.updated = o.optLong("updated");
+                p.user = o.optString("user", "");
+                p.password = o.optString("password", "");
+                playlists.add(p);
+            }
+        } catch (JSONException e) {
+            playlists.clear();
+        }
+        if (active() != null) load(false);
+    }
+
+    public SharedPreferences prefs() { return prefs; }
+    public List<Playlist> playlists() { return playlists; }
+
+    public Playlist active() {
+        for (Playlist p : playlists) if (p.id.equals(activeId)) return p;
+        return null;
+    }
+
+    private void save() {
+        JSONArray a = new JSONArray();
+        try {
+            for (Playlist p : playlists) a.put(new JSONObject().put("id", p.id).put("name", p.name).put("url", p.url).put("updated", p.updated).put("user", p.user).put("password", p.password));
+        } catch (JSONException e) { throw new IllegalStateException(e); }
+        prefs.edit().putString("playlists", a.toString()).putString("active", activeId).apply();
+    }
+
+    private File file(Playlist p) { return new File(ctx.getFilesDir(), "playlist_" + p.id + ".m3u"); }
+
+    /** content is null for a web address, otherwise the opened local file. */
+    public void add(String name, String url, String user, String password, InputStream content) {
+        Playlist p = new Playlist();
+        p.id = String.valueOf(System.currentTimeMillis());
+        p.name = name;
+        p.url = url;
+        p.user = user;
+        p.password = password;
+        playlists.add(p);
+        activeId = p.id;
+        save();
+        if (content == null) { load(true); return; }
+        begin();
+        int number = loadNumber;
+        App.IO.execute(() -> {
+            String problem = null;
+            try (InputStream in = content) { copy(in, file(p)); } catch (IOException e) { problem = "Lecture du fichier impossible : " + e.getMessage(); }
+            String err = problem;
+            App.UI.post(() -> {
+                if (number != loadNumber) return;
+                if (err != null) end(Collections.<Channel>emptyList(), err);
+                else load(false);
+            });
+        });
+    }
+
+    /** Changes the address or login, then downloads again. */
+    public void edit(Playlist p, String name, String url, String user, String password) {
+        // Xtream links contain the login: keep the favourites when it changes.
+        String before = "/" + p.user + "/" + p.password + "/", after = "/" + user + "/" + password + "/";
+        if (!p.user.isEmpty() && !user.isEmpty() && !before.equals(after)) {
+            for (String f : new ArrayList<>(favorites)) if (f.contains(before)) {
+                favorites.remove(f);
+                favorites.add(f.replace(before, after));
+            }
+            prefs.edit().putStringSet("favorites", new HashSet<>(favorites)).apply();
+        }
+        p.name = name;
+        p.url = url;
+        p.user = user;
+        p.password = password;
+        file(p).delete();
+        activeId = p.id;
+        save();
+        load(true);
+    }
+
+    public void select(Playlist p) {
+        activeId = p.id;
+        save();
+        load(false);
+    }
+
+    public void remove(Playlist p) {
+        playlists.remove(p);
+        file(p).delete();
+        if (p.id.equals(activeId)) {
+            activeId = playlists.isEmpty() ? null : playlists.get(0).id;
+            if (activeId != null) load(false);
+            else { loadNumber++; end(Collections.<Channel>emptyList(), null); }
+        }
+        save();
+    }
+
+    private void begin() {
+        loadNumber++;
+        loading = true;
+        error = null;
+        loginProblem = false;
+        channels = Collections.emptyList();
+        changed();
+    }
+
+    private void end(List<Channel> l, String err) {
+        loading = false;
+        channels = l;
+        error = err;
+        changed();
+    }
+
+    private void changed() { if (listener != null) listener.run(); }
+
+    /** Shows the saved copy when there is one; downloads when it is missing, a day old, or force is set. */
+    public void load(boolean force) {
+        Playlist p = active();
+        if (p == null) return;
+        begin();
+        int number = loadNumber;
+        File f = file(p);
+        boolean web = !p.url.isEmpty();
+        String url = p.url, user = p.user, password = p.password;
+        boolean download = web && (force || !f.exists() || System.currentTimeMillis() - p.updated > DAY);
+        App.IO.execute(() -> {
+            List<Channel> l = Collections.emptyList();
+            String err = null;
+            boolean fresh = false, refused = false;
+            Auth auth = null;
+            try {
+                Access access = web ? Access.of(url, user, password) : null;
+                if (web) auth = access.auth;
+                if (download) {
+                    File tmp = new File(f.getPath() + ".tmp");
+                    HttpURLConnection c = new Http(null, null, auth).open(access.url, -1, -1);
+                    try (InputStream in = c.getInputStream()) { copy(in, tmp); } finally { c.disconnect(); }
+                    l = parse(tmp);
+                    if (l.isEmpty()) {
+                        // Many servers answer a wrong password with an empty page instead of an error.
+                        refused = !user.isEmpty();
+                        throw new IOException(refused ? "Liste vide : identifiant ou mot de passe refusé, ou abonnement expiré." : "Aucune chaîne trouvée dans cette liste.");
+                    }
+                    if (!tmp.renameTo(f)) throw new IOException("Écriture impossible");
+                    fresh = true;
+                }
+            } catch (Http.StatusException e) {
+                refused = e.code == 401 || e.code == 403;
+                err = !refused ? explain(e) : user.isEmpty() ? "Cette liste demande un identifiant et un mot de passe." : "Identifiant ou mot de passe refusé, ou abonnement expiré.";
+            } catch (IOException | RuntimeException e) {
+                err = explain(e);
+            }
+            String downloadProblem = err;
+            if (!fresh && f.exists()) {
+                try {
+                    l = parse(f);
+                    err = l.isEmpty() ? "Aucune chaîne trouvée dans cette liste." : null;
+                } catch (IOException | RuntimeException e) { err = explain(e); }
+            } else if (!fresh && err == null) {
+                err = "Le fichier de cette liste est introuvable.";
+            }
+            if (auth != null) for (Channel c : l) if (c.auth == null) c.auth = auth;
+            List<Channel> result = l;
+            String problem = err;
+            boolean login = refused;
+            boolean ok = fresh;
+            App.UI.post(() -> {
+                if (ok) { p.updated = System.currentTimeMillis(); save(); }
+                if (number != loadNumber) return;
+                loginProblem = login && problem != null;
+                end(result, problem);
+                findLogos(false);
+                // The saved copy is on screen, so say why the update failed.
+                if (force && problem == null && downloadProblem != null) Toast.makeText(ctx, "Mise à jour impossible : " + downloadProblem, Toast.LENGTH_LONG).show();
+            });
+        });
+    }
+
+    private static final String DATABASE = "https://raw.githubusercontent.com/iptv-org/database/master/data/";
+
+    /** Completes the channels with logos from the public database. The playlist itself is never sent anywhere. */
+    public void findLogos(boolean force) {
+        List<Channel> l = channels;
+        if (l.isEmpty()) return;
+        App.IO.execute(() -> {
+            String[] found = null;
+            String problem = null;
+            int count = 0;
+            try {
+                found = new String[l.size()];
+                synchronized (DATABASE) { // one at a time: the index needs a lot of memory
+                    File a = database("channels.csv", force), b = database("logos.csv", force);
+                    LogoIndex x;
+                    try (InputStream c = new FileInputStream(a); InputStream d = new FileInputStream(b)) { x = new LogoIndex(c, d); }
+                    for (int i = 0; i < found.length; i++) {
+                        found[i] = x.find(l.get(i));
+                        if (found[i] != null) count++;
+                    }
+                }
+            } catch (IOException | RuntimeException e) {
+                found = null;
+                problem = explain(e);
+            }
+            String[] urls = found;
+            String message = problem == null ? "Logos trouvés pour " + count + " contenus sur " + l.size() : "Recherche de logos impossible : " + problem;
+            App.UI.post(() -> {
+                if (force) Toast.makeText(ctx, message, Toast.LENGTH_LONG).show();
+                if (urls == null) return;
+                for (int i = 0; i < urls.length; i++) if (urls[i] != null) l.get(i).spareLogo = urls[i];
+                if (l == channels) changed();
+            });
+        });
+    }
+
+    private File database(String name, boolean force) throws IOException {
+        File f = new File(ctx.getFilesDir(), name);
+        if (f.exists() && !force && System.currentTimeMillis() - f.lastModified() < 7 * DAY) return f;
+        File tmp = new File(f.getPath() + ".tmp");
+        try {
+            HttpURLConnection c = new Http(null, null).open(DATABASE + name, -1, -1);
+            try (InputStream in = c.getInputStream()) { copy(in, tmp); } finally { c.disconnect(); }
+            if (!tmp.renameTo(f)) throw new IOException("Écriture impossible");
+        } catch (IOException e) {
+            if (!f.exists() || force) throw e; // otherwise the old copy will do
+        }
+        return f;
+    }
+
+    public static String explain(Throwable e) {
+        if (e instanceof UnknownHostException) return "Pas de connexion Internet, ou adresse introuvable.";
+        if (e instanceof java.net.SocketTimeoutException) return "Le serveur ne répond pas.";
+        if (e instanceof java.net.MalformedURLException) return "Adresse invalide.";
+        return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+    }
+
+    private static List<Channel> parse(File f) throws IOException {
+        try (InputStream in = new BufferedInputStream(new FileInputStream(f))) { return new M3uParser().parse(in); }
+    }
+
+    private static void copy(InputStream in, File to) throws IOException {
+        try (OutputStream out = new FileOutputStream(to)) {
+            byte[] b = new byte[1 << 16];
+            int n;
+            while ((n = in.read(b)) > 0) out.write(b, 0, n);
+        }
+    }
+
+    public boolean isFavorite(Channel c) { return favorites.contains(c.url); }
+
+    public boolean toggleFavorite(Channel c) {
+        boolean now = favorites.add(c.url);
+        if (!now) favorites.remove(c.url);
+        prefs.edit().putStringSet("favorites", new HashSet<>(favorites)).apply();
+        return now;
+    }
+}

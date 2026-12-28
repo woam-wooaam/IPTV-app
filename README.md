@@ -1,0 +1,70 @@
+# Mon IPTV
+
+Lecteur IPTV pour téléphone Android et Android TV (Android 7 ou plus récent).
+
+## Fonctions
+
+- Listes M3U / M3U Plus : lien, fichier, ou deux listes publiques proposées
+- Identifiant et mot de passe : serveur Xtream (l'adresse seule suffit, l'app construit `get.php`) ou lien M3U protégé (HTTP Basic)
+- Classement : Direct, Films, Séries, Favoris, puis par catégorie
+- Filtre par pays (lu dans `tvg-country`, `tvg-id`, le nom de catégorie ou un préfixe comme `FR |`)
+- Son Dolby (AC3, E-AC3, TrueHD), DTS et MPEG décodé dans l'application, quel que soit l'appareil
+- Vignettes : image de la liste, sinon base publique iptv-org (CC0), sinon image prise pendant la lecture ; enregistrements illustrés par une image de la vidéo
+- Lecture HLS, DASH, MPEG-TS, MP4, MKV ; choix du son et des sous-titres ; format d'image
+- Enregistrement en arrière-plan : HLS (y compris AES-128 et son séparé), MPEG-TS, MP4, MKV
+- Stockage interne, carte SD ou clé USB ; copie vers la galerie vidéo
+
+Non pris en charge : flux protégés par DRM, enregistrement DASH, liens YouTube / Dailymotion / Twitch, RTMP / RTSP / UDP.
+
+## Télécommande
+
+| Touche | Pendant la lecture |
+|---|---|
+| OK | Afficher les commandes |
+| Haut / Bas, CH+ / CH- | Changer de chaîne |
+| Gauche / Droite | Reculer / avancer de 10 s (vidéos) |
+| REC | Lancer ou arrêter l'enregistrement |
+
+Dans la liste : appui long sur OK (ou touche Menu) pour enregistrer ou ajouter aux favoris.
+
+## Code
+
+- `app/src/main/java/fr/moniptv/core` : playlists, pays, enregistreur (Java pur, testable sur PC)
+- `app/src/main/java/fr/moniptv` : écrans, lecteur, service d'enregistrement
+- `exoplayer/` : ExoPlayer 2.11.8, non modifié (Google, licence Apache 2.0)
+- `native/` : décodeurs audio FFmpeg 4.2, script de compilation et essais ; les bibliothèques compilées sont dans `app/src/main/lib/`
+- `tools/`, `apistubs/`, `stubs/` : outils et déclarations utilisés seulement à la compilation
+- `tests/` : `ParserTest`, `RecorderTest` avec `server.py`
+
+## Mises à jour
+
+L'application est native : une mise à jour est une installation Android normale, que la personne confirme. Listes, favoris et enregistrements restent.
+
+1. L'application lit `releases/latest` sur api.github.com : au démarrage (une fois toutes les 6 heures au plus) ou par le menu des listes.
+2. Si le numéro `-buildN` est plus grand que le sien, elle propose l'installation.
+3. Elle télécharge l'APK dans son cache et refuse tout fichier dont le paquet, la signature ou le numéro ne conviennent pas (`Updater.java`).
+4. Android demande confirmation et vérifie la signature une seconde fois.
+
+**Le dépôt doit être public** : GitHub répond 404 aux demandes sans compte sur un dépôt privé.
+
+### Publier une version
+
+1. Modifier le code et `NOUVEAUTES.md`.
+2. Augmenter `code` (et `version`) dans `version.json`.
+3. Pousser sur `main`. GitHub Actions compile, teste, contrôle la clé et le numéro, puis crée la release.
+
+Il faut une seule fois ajouter le secret `SIGNING_KEY` (Settings > Secrets and variables > Actions) : le fichier `signing.keystore` encodé en base64. Sans lui, Actions compile mais ne publie rien.
+
+Perdre la clé rend toute mise à jour impossible : en garder une copie hors ligne, jamais dans le dépôt.
+
+## Compiler
+
+Sous Ubuntu 24.04 : installer les paquets listés en tête de `build.sh`, puis `bash build.sh`. Sans `signing.keystore`, l'APK reçoit une clé de test.
+
+Recompiler les décodeurs audio n'est utile que pour les changer : `bash native/build_native.sh <FFmpeg> <bionic>`.
+
+## Licences des composants
+
+- ExoPlayer 2.11.8, Google : Apache 2.0 (`exoplayer/LICENSE`)
+- FFmpeg 4.2, non modifié, commit [84357c09ef](https://github.com/FFmpeg/FFmpeg/tree/84357c09eff91397a9429fe0a29c105d1a278557) : LGPL 2.1 (`native/COPYING.LGPLv2.1`) ; compilé avec les en-têtes bionic 731631f300
+- Logos : base [iptv-org/database](https://github.com/iptv-org/database), CC0, téléchargée par l'application

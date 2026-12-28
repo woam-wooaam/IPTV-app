@@ -1,0 +1,39 @@
+package fr.moniptv.core;
+
+/** One playable entry of a playlist. */
+public final class Channel {
+    public static final int LIVE = 0, MOVIE = 1, SERIES = 2;
+
+    public String name = "";
+    public String url = "";
+    public String logo = "";
+    /** Logo from the public database, used when the playlist has none or a dead one. */
+    public String spareLogo = "";
+    public String tvgId;
+    /** Category names, never null. */
+    public String[] groups = new String[0];
+    /** ISO 3166 two-letter codes in upper case, never null. */
+    public String[] countries = new String[0];
+    public int type = LIVE;
+    public String userAgent;
+    public String referrer;
+    /** Password of the playlist's server, or null. */
+    public Auth auth;
+
+    private String searchKey;
+
+    public String searchKey() {
+        if (searchKey == null) searchKey = Text.fold(name);
+        return searchKey;
+    }
+
+    public boolean inCountry(String code) {
+        for (String c : countries) if (c.equals(code)) return true;
+        return false;
+    }
+
+    public boolean inGroup(String group) {
+        for (String g : groups) if (g.equals(group)) return true;
+        return false;
+    }
+}

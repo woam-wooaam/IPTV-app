@@ -1,0 +1,762 @@
+package fr.moniptv;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.BaseAdapter;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.GridView;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+import fr.moniptv.core.Access;
+import fr.moniptv.core.Channel;
+import fr.moniptv.core.Countries;
+import fr.moniptv.core.Text;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.text.Collator;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+public final class MainActivity extends Activity {
+    private static final int LIVE = 0, MOVIES = 1, SERIES = 2, FAVORITES = 3, RECORDINGS = 4;
+    private static final String[] SECTIONS = {"Direct", "Films", "Séries", "Favoris", "Enregistrements"};
+    private static final int[] ICONS = {R.drawable.ic_tv, R.drawable.ic_movie, R.drawable.ic_playlist, R.drawable.ic_star, R.drawable.ic_record};
+    private static final String NONE = "-";
+    private static final int PICK_FILE = 1, ASK_NOTIFICATIONS = 2, ASK_STORAGE = 3;
+
+    private Library lib;
+    private int section;
+    /** Empty: everything. NONE: entries without a country or category. */
+    private String country = "", group = "", query = "";
+    private List<Channel> shown = new ArrayList<>();
+    private List<Recording> recordings = new ArrayList<>();
+
+    private final TextView[] tabs = new TextView[SECTIONS.length];
+    private TextView countryButton, groupButton, playlistButton, counter, messageText, messageButton;
+    private LinearLayout filters, message;
+    private ProgressBar progress;
+    private GridView grid;
+    private int rowColumns, posterColumns;
+    private Runnable messageAction;
+    private Recording toExport;
+    private boolean visible;
+
+    private final Runnable applyQuery = this::refresh;
+    private final Runnable jobsChanged = this::onJobsChanged;
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            if (!visible) return;
+            if (section == RECORDINGS) for (Recording r : recordings) if (RecordService.isActive(r.dir)) { adapter.notifyDataSetChanged(); break; }
+            App.UI.postDelayed(this, 1000);
+        }
+    };
+
+    private void onJobsChanged() {
+        if (section == RECORDINGS) loadRecordings(); else adapter.notifyDataSetChanged();
+    }
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        lib = App.me.library;
+        country = lib.prefs().getString("country", "");
+        if (b != null) {
+            section = b.getInt("section");
+            group = b.getString("group", "");
+            query = b.getString("query", "");
+        }
+        if (getIntent().getBooleanExtra("recordings", false)) section = RECORDINGS;
+        build();
+        showCrash();
+        if (b == null) Updater.check(this, false);
+    }
+
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        if (i.getBooleanExtra("recordings", false)) open(RECORDINGS);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle b) {
+        super.onSaveInstanceState(b);
+        b.putInt("section", section);
+        b.putString("group", group);
+        b.putString("query", query);
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        visible = true;
+        lib.listener = this::refresh;
+        RecordService.LISTENERS.add(jobsChanged);
+        refresh();
+        App.UI.postDelayed(tick, 1000);
+    }
+
+    @Override protected void onStop() {
+        visible = false;
+        App.UI.removeCallbacks(tick);
+        App.UI.removeCallbacks(applyQuery);
+        lib.listener = null;
+        RecordService.LISTENERS.remove(jobsChanged);
+        super.onStop();
+    }
+
+    @Override public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        build();
+        refresh();
+    }
+
+    // ---- Layout ----
+
+    private int dp(float v) { return Ui.dp(this, v); }
+
+    private void build() {
+        boolean tv = Ui.isTv(this), wide = tv || getResources().getConfiguration().screenWidthDp >= 800;
+        int side = tv ? dp(28) : dp(wide ? 20 : 12), gap = dp(8);
+        for (int i = 0; i < tabs.length; i++) {
+            int n = i;
+            tabs[i] = Ui.button(this, SECTIONS[i], ICONS[i], v -> open(n));
+        }
+        playlistButton = Ui.button(this, "", R.drawable.ic_settings, v -> playlists());
+        countryButton = Ui.button(this, "", 0, v -> chooseCountry());
+        groupButton = Ui.button(this, "", 0, v -> chooseGroup());
+        for (TextView b : new TextView[] {countryButton, groupButton}) {
+            b.setCompoundDrawablePadding(dp(4));
+            b.setCompoundDrawables(null, null, Ui.icon(this, R.drawable.ic_down, Ui.MUTED, 22), null);
+        }
+        EditText search = Ui.field(this, "Rechercher");
+        search.setCompoundDrawablePadding(dp(8));
+        search.setCompoundDrawables(Ui.icon(this, R.drawable.ic_search, Ui.MUTED, 22), null, null, null);
+        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        search.setText(query);
+        search.addTextChangedListener(new Ui.Typed() {
+            @Override void on(String s) {
+                query = s.trim();
+                App.UI.removeCallbacks(applyQuery);
+                App.UI.postDelayed(applyQuery, 250);
+            }
+        });
+        search.setOnEditorActionListener((v, id, e) -> {
+            ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(v.getWindowToken(), 0);
+            grid.requestFocus();
+            return true;
+        });
+        counter = Ui.line(this, "", 13, Ui.MUTED, false);
+
+        grid = new GridView(this);
+        int width = getResources().getConfiguration().screenWidthDp;
+        rowColumns = wide ? Math.max(2, (width - 240) / 270) : 1;
+        posterColumns = Math.max(3, (wide ? width - 240 : width) / 130);
+        grid.setNumColumns(posters() ? posterColumns : rowColumns);
+        grid.setHorizontalSpacing(gap);
+        grid.setVerticalSpacing(gap);
+        grid.setSelector(android.R.color.transparent);
+        grid.setClipToPadding(false);
+        grid.setPadding(0, dp(4), 0, dp(24));
+        grid.setFastScrollEnabled(!tv);
+        grid.setAdapter(adapter);
+        grid.setOnItemClickListener((g, v, i, id) -> activate(i));
+        grid.setOnItemLongClickListener((g, v, i, id) -> { menu(i); return true; });
+
+        messageText = Ui.text(this, "", 16, Ui.MUTED, false);
+        messageText.setGravity(Gravity.CENTER);
+        messageButton = Ui.button(this, "", 0, v -> { if (messageAction != null) messageAction.run(); });
+        messageButton.setTextColor(Ui.ACCENT);
+        progress = new ProgressBar(this);
+        message = Ui.box(this, true);
+        message.setGravity(Gravity.CENTER);
+        message.setPadding(dp(24), 0, dp(24), 0);
+        message.addView(progress, Ui.lp(-2, -2, 0));
+        message.addView(messageText, Ui.margin(Ui.lp(-2, -2, 0), 0, dp(12), 0, dp(16)));
+        message.addView(messageButton, Ui.lp(-2, -2, 0));
+        FrameLayout content = new FrameLayout(this);
+        content.addView(grid, new FrameLayout.LayoutParams(-1, -1));
+        content.addView(message, new FrameLayout.LayoutParams(-1, -1));
+
+        filters = Ui.box(this, false);
+        filters.addView(countryButton, Ui.lp(0, -2, 1));
+        filters.addView(groupButton, Ui.margin(Ui.lp(0, -2, 1), gap, 0, 0, 0));
+
+        LinearLayout root = Ui.box(this, !wide);
+        root.setBackgroundColor(Ui.BG);
+        if (wide) {
+            LinearLayout rail = Ui.box(this, true);
+            rail.setPadding(side, dp(tv ? 24 : 16), dp(12), dp(16));
+            rail.addView(brand(), Ui.margin(Ui.lp(-1, -2, 0), dp(6), 0, 0, dp(16)));
+            for (TextView t : tabs) rail.addView(t, Ui.margin(Ui.lp(-1, -2, 0), 0, 0, 0, dp(6)));
+            rail.addView(new View(this), Ui.lp(1, 0, 1));
+            rail.addView(playlistButton, Ui.lp(-1, -2, 0));
+            ScrollView scroll = new ScrollView(this);
+            scroll.setFillViewport(true);
+            scroll.setBackgroundColor(Ui.PANEL);
+            scroll.addView(rail, new ViewGroup.LayoutParams(-1, -1));
+            root.addView(scroll, Ui.lp(dp(tv ? 244 : 230), -1, 0));
+            LinearLayout main = Ui.box(this, true);
+            main.setPadding(dp(16), dp(tv ? 24 : 16), side, 0);
+            LinearLayout bar = Ui.box(this, false);
+            bar.addView(filters, Ui.lp(0, -2, 2));
+            bar.addView(search, Ui.margin(Ui.lp(0, -2, 1), gap, 0, 0, 0));
+            main.addView(bar, Ui.lp(-1, -2, 0));
+            main.addView(counter, Ui.margin(Ui.lp(-1, -2, 0), dp(4), dp(10), 0, dp(6)));
+            main.addView(content, Ui.lp(-1, 0, 1));
+            root.addView(main, Ui.lp(0, -1, 1));
+        } else {
+            root.setPadding(side, dp(8), side, 0);
+            LinearLayout top = Ui.box(this, false);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            top.addView(brand(), Ui.margin(Ui.lp(0, -2, 1), dp(4), 0, dp(12), 0));
+            playlistButton.setMaxWidth(dp(190));
+            top.addView(playlistButton, Ui.lp(-2, -2, 0));
+            root.addView(top, Ui.lp(-1, -2, 0));
+            LinearLayout row = Ui.box(this, false);
+            for (TextView t : tabs) row.addView(t, Ui.margin(Ui.lp(-2, -2, 0), 0, 0, dp(6), 0));
+            HorizontalScrollView hs = new HorizontalScrollView(this);
+            hs.setHorizontalScrollBarEnabled(false);
+            hs.addView(row);
+            root.addView(hs, Ui.margin(Ui.lp(-1, -2, 0), 0, dp(10), 0, 0));
+            root.addView(filters, Ui.margin(Ui.lp(-1, -2, 0), 0, gap, 0, 0));
+            root.addView(search, Ui.margin(Ui.lp(-1, -2, 0), 0, gap, 0, 0));
+            root.addView(counter, Ui.margin(Ui.lp(-1, -2, 0), dp(4), dp(8), 0, dp(4)));
+            root.addView(content, Ui.lp(-1, 0, 1));
+        }
+        setContentView(root);
+        // For remote controls; does nothing on a touch screen.
+        tabs[section].requestFocus();
+    }
+
+    private View brand() {
+        TextView t = Ui.line(this, "Mon IPTV", 21, Ui.TEXT, true);
+        t.setCompoundDrawablePadding(dp(8));
+        t.setCompoundDrawables(Ui.icon(this, R.drawable.ic_tv, Ui.ACCENT, 26), null, null, null);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        return t;
+    }
+
+    // ---- State to screen ----
+
+    private void open(int s) {
+        if (section != s) group = "";
+        section = s;
+        refresh();
+        grid.setSelection(0);
+    }
+
+    /** Films and series are shown as posters, everything else as rows. */
+    private boolean posters() { return section == MOVIES || section == SERIES; }
+
+    private boolean inSection(Channel c) { return section == FAVORITES ? lib.isFavorite(c) : c.type == section; }
+    private boolean inCountry(Channel c) { return country.isEmpty() || (country.equals(NONE) ? c.countries.length == 0 : c.inCountry(country)); }
+    private boolean inGroup(Channel c) { return group.isEmpty() || (group.equals(NONE) ? c.groups.length == 0 : c.inGroup(group)); }
+
+    private void refresh() {
+        for (int i = 0; i < tabs.length; i++) {
+            boolean on = i == section;
+            tabs[i].setTextColor(on ? Ui.ACCENT : Ui.TEXT);
+            tabs[i].setCompoundDrawables(Ui.icon(this, ICONS[i], on ? Ui.ACCENT : Ui.MUTED, 22), null, null, null);
+        }
+        int columns = posters() ? posterColumns : rowColumns;
+        if (grid.getNumColumns() != columns) grid.setNumColumns(columns);
+        Library.Playlist p = lib.active();
+        playlistButton.setText(p == null ? "Ajouter une liste" : p.name);
+        filters.setVisibility(section == RECORDINGS ? View.GONE : View.VISIBLE);
+        countryButton.setText(country.isEmpty() ? "Tous les pays" : country.equals(NONE) ? "Sans pays" : Countries.flag(country) + "  " + Countries.label(country));
+        countryButton.setTextColor(country.isEmpty() ? Ui.TEXT : Ui.ACCENT);
+        groupButton.setText(group.isEmpty() ? "Toutes catégories" : group.equals(NONE) ? "Sans catégorie" : group);
+        groupButton.setTextColor(group.isEmpty() ? Ui.TEXT : Ui.ACCENT);
+        if (section == RECORDINGS) {
+            adapter.notifyDataSetChanged();
+            loadRecordings();
+            return;
+        }
+
+        String q = Text.fold(query);
+        List<Channel> l = new ArrayList<>();
+        for (Channel c : lib.channels) if (inSection(c) && inCountry(c) && inGroup(c) && (q.isEmpty() || c.searchKey().contains(q))) l.add(c);
+        shown = l;
+        adapter.notifyDataSetChanged();
+        counter.setText(lib.channels.isEmpty() ? "" : String.format(Locale.FRENCH, l.size() > 1 ? "%,d contenus" : "%,d contenu", l.size()));
+        if (lib.loading) say("Chargement de la liste…", null, null, true);
+        else if (p == null) say("Ajoute une liste de chaînes (lien M3U ou fichier) pour commencer.", "Ajouter une liste", this::addPlaylist, false);
+        else if (lib.error != null && lib.loginProblem) say(lib.error, "Saisir l'identifiant", () -> editLink(p), false);
+        else if (lib.error != null) say(lib.error, "Réessayer", () -> lib.load(true), false);
+        else if (!l.isEmpty()) say(null, null, null, false);
+        else if (!country.isEmpty() || !group.isEmpty() || !query.isEmpty()) say("Aucun contenu avec ces filtres.", "Effacer les filtres", this::clearFilters, false);
+        else if (section == FAVORITES) say("Aucun favori. Appuie longtemps sur une chaîne pour l'ajouter.", null, null, false);
+        else say("Cette liste ne contient rien dans « " + SECTIONS[section] + " ».", null, null, false);
+    }
+
+    private void say(String text, String button, Runnable action, boolean busy) {
+        message.setVisibility(text == null ? View.GONE : View.VISIBLE);
+        grid.setVisibility(text == null ? View.VISIBLE : View.INVISIBLE);
+        progress.setVisibility(busy ? View.VISIBLE : View.GONE);
+        messageText.setText(text);
+        messageButton.setVisibility(button == null ? View.GONE : View.VISIBLE);
+        messageButton.setText(button);
+        messageAction = action;
+    }
+
+    private void clearFilters() {
+        group = "";
+        query = "";
+        setCountry("");
+        build();
+        refresh();
+    }
+
+    private void setCountry(String c) {
+        country = c;
+        lib.prefs().edit().putString("country", c).apply();
+    }
+
+    private void loadRecordings() {
+        App.IO.execute(() -> {
+            List<Recording> l = Recording.all(this);
+            File target = Recording.target(this);
+            long free = target.getUsableSpace();
+            App.UI.post(() -> {
+                if (section != RECORDINGS || isDestroyed()) return;
+                String q = Text.fold(query);
+                List<Recording> f = new ArrayList<>();
+                for (Recording r : l) if (q.isEmpty() || Text.fold(r.title).contains(q)) f.add(r);
+                recordings = f;
+                adapter.notifyDataSetChanged();
+                counter.setText(Text.size(free) + " libres sur le stockage choisi");
+                if (f.isEmpty()) say("Aucun enregistrement. Appuie longtemps sur une chaîne, ou utilise le bouton rouge pendant la lecture.", null, null, false);
+                else say(null, null, null, false);
+            });
+        });
+    }
+
+    // ---- Filters ----
+
+    private static void count(Map<String, Integer> m, String k) {
+        Integer n = m.get(k);
+        m.put(k, n == null ? 1 : n + 1);
+    }
+
+    private void chooseCountry() {
+        Map<String, Integer> n = new HashMap<>();
+        int all = 0;
+        for (Channel c : lib.channels) if (inSection(c)) {
+            all++;
+            if (c.countries.length == 0) count(n, NONE);
+            for (String k : c.countries) count(n, k);
+        }
+        choose("Pays", "Tous les pays", "Sans pays", n, all, country, k -> Countries.flag(k) + "  " + Countries.label(k), Countries::label, k -> {
+            setCountry(k);
+            group = "";
+            refresh();
+            grid.setSelection(0);
+        });
+    }
+
+    private void chooseGroup() {
+        Map<String, Integer> n = new HashMap<>();
+        int all = 0;
+        for (Channel c : lib.channels) if (inSection(c) && inCountry(c)) {
+            all++;
+            if (c.groups.length == 0) count(n, NONE);
+            for (String k : c.groups) count(n, k);
+        }
+        choose("Catégorie", "Toutes catégories", "Sans catégorie", n, all, group, k -> k, k -> k, k -> {
+            group = k;
+            refresh();
+            grid.setSelection(0);
+        });
+    }
+
+    private interface Label { String of(String key); }
+
+    private void choose(String title, String everything, String nothing, Map<String, Integer> n, int all, String current, Label label, Label sort, Ui.Pick<String> done) {
+        List<String> keys = new ArrayList<>(n.keySet());
+        boolean none = keys.remove(NONE);
+        Collator order = Collator.getInstance(Locale.FRENCH);
+        Collections.sort(keys, (a, b) -> order.compare(sort.of(a), sort.of(b)));
+        List<Ui.Row> rows = new ArrayList<>();
+        rows.add(new Ui.Row("", everything, String.valueOf(all)));
+        for (String k : keys) rows.add(new Ui.Row(k, label.of(k), String.valueOf(n.get(k))));
+        if (none) rows.add(new Ui.Row(NONE, nothing, String.valueOf(n.get(NONE))));
+        Ui.pick(this, title, rows, current, done);
+    }
+
+    // ---- Items ----
+
+    private static final class Holder { ImageView logo, star; TextView letter, name, sub; }
+
+    private final BaseAdapter adapter = new BaseAdapter() {
+        @Override public int getCount() { return section == RECORDINGS ? recordings.size() : shown.size(); }
+        @Override public Object getItem(int i) { return null; }
+        @Override public long getItemId(int i) { return i; }
+
+        @Override public int getViewTypeCount() { return 2; }
+        @Override public int getItemViewType(int i) { return posters() ? 1 : 0; }
+
+        @Override public View getView(int i, View v, ViewGroup g) {
+            Holder h;
+            if (v == null) {
+                h = new Holder();
+                v = posters() ? poster(h) : tile(h);
+                v.setTag(h);
+            } else h = (Holder) v.getTag();
+            String title, sub;
+            boolean red = false;
+            int mark = 0;
+            if (section == RECORDINGS) {
+                Recording r = recordings.get(i);
+                title = r.title;
+                Images.load(h.logo, h.letter, r);
+                RecordService.Job j = RecordService.job(r.dir);
+                if (j != null) {
+                    red = true;
+                    mark = R.drawable.ic_record;
+                    sub = "En cours · " + (j.percent() >= 0 ? j.percent() + " %" : Text.clock(j.elapsedMs())) + " · " + Text.size(j.bytes());
+                } else {
+                    sub = new SimpleDateFormat("d MMM yyyy HH:mm", Locale.FRENCH).format(new Date(r.started));
+                    if (r.durationMs > 0) sub += " · " + Text.clock(r.durationMs);
+                    sub += " · " + (r.state.equals(Recording.FAILED) ? r.error : Text.size(r.bytes));
+                }
+            } else {
+                Channel c = shown.get(i);
+                title = c.name;
+                Images.load(h.logo, h.letter, c);
+                StringBuilder b = new StringBuilder();
+                for (String k : c.countries) b.append(b.length() > 0 ? ", " : "").append(Countries.flag(k)).append(' ').append(Countries.label(k));
+                for (String k : c.groups) b.append(b.length() > 0 ? " · " : "").append(k);
+                sub = b.toString();
+                if (RecordService.byUrl(c.url) != null) { mark = R.drawable.ic_record; red = true; }
+                else if (lib.isFavorite(c)) mark = R.drawable.ic_star;
+            }
+            h.name.setText(title);
+            h.sub.setText(sub);
+            h.sub.setTextColor(red && section == RECORDINGS ? Ui.REC : Ui.MUTED);
+            h.letter.setText(title.trim().isEmpty() ? "?" : title.trim().substring(0, title.trim().offsetByCodePoints(0, 1)).toUpperCase(Locale.FRENCH));
+            h.star.setVisibility(mark == 0 ? View.GONE : View.VISIBLE);
+            if (mark != 0) h.star.setImageDrawable(Ui.icon(MainActivity.this, mark, red ? Ui.REC : Ui.ACCENT, 20));
+            return v;
+        }
+    };
+
+    private View poster(Holder h) {
+        LinearLayout l = Ui.box(this, true);
+        l.setPadding(dp(6), dp(6), dp(6), dp(8));
+        l.setBackground(Ui.states(this, Ui.CARD, 12));
+        FrameLayout f = new FrameLayout(this) {
+            @Override protected void onMeasure(int w, int height) {
+                super.onMeasure(w, MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(w) * 3 / 2, MeasureSpec.EXACTLY));
+            }
+        };
+        f.setBackground(Ui.shape(Ui.LOGO, dp(8), 0, 0));
+        f.setClipToOutline(true);
+        h.letter = Ui.text(this, "", 32, Ui.MUTED, true);
+        h.letter.setGravity(Gravity.CENTER);
+        f.addView(h.letter, new FrameLayout.LayoutParams(-1, -1));
+        h.logo = new ImageView(this);
+        h.logo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        f.addView(h.logo, new FrameLayout.LayoutParams(-1, -1));
+        h.star = new ImageView(this);
+        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP | Gravity.RIGHT);
+        sp.setMargins(0, dp(5), dp(5), 0);
+        f.addView(h.star, sp);
+        l.addView(f, Ui.lp(-1, -2, 0));
+        h.name = Ui.text(this, "", 14, Ui.TEXT, true);
+        h.name.setLines(2);
+        h.name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        h.sub = Ui.line(this, "", 12, Ui.MUTED, false);
+        l.addView(h.name, Ui.margin(Ui.lp(-1, -2, 0), dp(2), dp(6), dp(2), 0));
+        l.addView(h.sub, Ui.margin(Ui.lp(-1, -2, 0), dp(2), dp(1), dp(2), 0));
+        return l;
+    }
+
+    private View tile(Holder h) {
+        LinearLayout l = Ui.box(this, false);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setPadding(dp(10), dp(10), dp(12), dp(10));
+        l.setBackground(Ui.states(this, Ui.CARD, 14));
+        FrameLayout f = new FrameLayout(this);
+        f.setBackground(Ui.shape(Ui.LOGO, dp(8), 0, 0));
+        h.letter = Ui.text(this, "", 20, Ui.MUTED, true);
+        h.letter.setGravity(Gravity.CENTER);
+        f.addView(h.letter, new FrameLayout.LayoutParams(-1, -1));
+        h.logo = new ImageView(this);
+        h.logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        h.logo.setPadding(dp(5), dp(5), dp(5), dp(5));
+        f.addView(h.logo, new FrameLayout.LayoutParams(-1, -1));
+        l.addView(f, Ui.lp(dp(68), dp(48), 0));
+        LinearLayout t = Ui.box(this, true);
+        h.name = Ui.line(this, "", 16, Ui.TEXT, true);
+        h.sub = Ui.line(this, "", 13, Ui.MUTED, false);
+        t.addView(h.name);
+        t.addView(h.sub, Ui.margin(Ui.lp(-1, -2, 0), 0, dp(2), 0, 0));
+        l.addView(t, Ui.margin(Ui.lp(0, -2, 1), dp(12), 0, dp(8), 0));
+        h.star = new ImageView(this);
+        l.addView(h.star, Ui.lp(dp(20), dp(20), 0));
+        return l;
+    }
+
+    private void activate(int i) {
+        if (section == RECORDINGS) {
+            if (i < recordings.size()) play(recordings.get(i));
+        } else if (i < shown.size()) {
+            PlayerActivity.queue = shown;
+            startActivity(new Intent(this, PlayerActivity.class).putExtra("index", i));
+        }
+    }
+
+    private void play(Recording r) {
+        Uri u = r.playUri();
+        if (u == null) { toast(RecordService.isActive(r.dir) ? "L'enregistrement démarre, réessaie dans quelques secondes." : "Rien n'a été enregistré. " + r.error); return; }
+        Channel c = new Channel();
+        c.name = r.title;
+        c.url = u.toString();
+        PlayerActivity.queue = Collections.singletonList(c);
+        startActivity(new Intent(this, PlayerActivity.class).putExtra("index", 0));
+    }
+
+    private void menu(int i) {
+        if (section == RECORDINGS) {
+            if (i >= recordings.size()) return;
+            Recording r = recordings.get(i);
+            RecordService.Job j = RecordService.job(r.dir);
+            Ui.Menu m = new Ui.Menu(this, r.title).add("Lire", () -> play(r));
+            if (j != null) m.add("Arrêter l'enregistrement", () -> RecordService.stop(j));
+            else m.add("Copier dans la galerie vidéo", () -> export(r)).add("Supprimer", () ->
+                    Ui.confirm(this, "Supprimer ?", "« " + r.title + " » sera effacé définitivement.", "Supprimer", () -> App.IO.execute(() -> {
+                        r.delete();
+                        App.UI.post(this::loadRecordings);
+                    })));
+            m.show();
+            return;
+        }
+        if (i >= shown.size()) return;
+        Channel c = shown.get(i);
+        RecordService.Job j = RecordService.byUrl(c.url);
+        Ui.Menu m = new Ui.Menu(this, c.name).add("Lire", () -> activate(i));
+        if (j != null) m.add("Arrêter l'enregistrement", () -> RecordService.stop(j));
+        else m.add("Enregistrer", () -> record(this, c));
+        m.add(lib.isFavorite(c) ? "Retirer des favoris" : "Ajouter aux favoris", () -> { lib.toggleFavorite(c); refresh(); });
+        m.show();
+    }
+
+    /** Also used by the player. */
+    static void record(Activity a, Channel c) {
+        if (Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED
+                && !App.me.library.prefs().getBoolean("askedNotifications", false)) {
+            App.me.library.prefs().edit().putBoolean("askedNotifications", true).apply();
+            a.requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, ASK_NOTIFICATIONS);
+        }
+        if (c.type != Channel.LIVE) { Toast.makeText(a, RecordService.start(a, c, 0), Toast.LENGTH_SHORT).show(); return; }
+        Ui.chooseLength(a, c.name, min -> Toast.makeText(a, RecordService.start(a, c, min), Toast.LENGTH_SHORT).show());
+    }
+
+    @Override public boolean onKeyDown(int code, KeyEvent e) {
+        int i = grid.getSelectedItemPosition();
+        if (grid.hasFocus() && i >= 0) {
+            if (code == KeyEvent.KEYCODE_MENU) { menu(i); return true; }
+            if (code == KeyEvent.KEYCODE_MEDIA_RECORD && section != RECORDINGS && i < shown.size()) { record(this, shown.get(i)); return true; }
+        }
+        return super.onKeyDown(code, e);
+    }
+
+    // ---- Export ----
+
+    private void export(Recording r) {
+        if (!r.parts("audio").isEmpty()) {
+            toast("Ce flux a une piste son séparée : il se lit seulement dans l'application.");
+            return;
+        }
+        if (r.playUri() == null) { toast("Rien à copier."); return; }
+        if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            toExport = r;
+            requestPermissions(new String[] {Manifest.permission.WRITE_EXTERNAL_STORAGE}, ASK_STORAGE);
+            return;
+        }
+        toast("Copie en cours…");
+        App.IO.execute(() -> {
+            String result;
+            try { result = "Copié dans " + Exporter.copy(getApplicationContext(), r); } catch (IOException | RuntimeException e) { result = "Copie impossible : " + Library.explain(e); }
+            String s = result;
+            App.UI.post(() -> toast(s));
+        });
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] p, int[] ok) {
+        if (code != ASK_STORAGE || toExport == null) return;
+        Recording r = toExport;
+        toExport = null;
+        if (ok.length > 0 && ok[0] == PackageManager.PERMISSION_GRANTED) export(r); else toast("Copie impossible sans cette autorisation.");
+    }
+
+    private void toast(String s) { Toast.makeText(getApplicationContext(), s, Toast.LENGTH_LONG).show(); }
+
+    // ---- Playlists and settings ----
+
+    private void playlists() {
+        if (lib.active() == null) { addPlaylist(); return; }
+        Ui.Menu m = new Ui.Menu(this, "Mes listes");
+        for (Library.Playlist p : lib.playlists()) m.add((p == lib.active() ? "✓  " : "") + p.name, () -> playlist(p));
+        m.add("+  Ajouter une liste", this::addPlaylist);
+        m.add("Actualiser les vignettes", () -> {
+            toast("Recherche des vignettes…");
+            App.IO.execute(() -> {
+                Images.reset();
+                App.UI.post(() -> { refresh(); lib.findLogos(true); });
+            });
+        });
+        m.add("Stockage des enregistrements", this::storage);
+        m.add("Rechercher une mise à jour (version " + Updater.installed(this).versionName + ")", () -> Updater.check(this, true));
+        m.show();
+    }
+
+    private void playlist(Library.Playlist p) {
+        Ui.Menu m = new Ui.Menu(this, p.name);
+        if (p != lib.active()) m.add("Utiliser cette liste", () -> { group = ""; lib.select(p); });
+        else if (!p.url.isEmpty()) m.add("Mettre à jour maintenant", () -> lib.load(true));
+        if (!p.url.isEmpty()) m.add("Modifier le lien ou l'identifiant", () -> editLink(p));
+        m.add("Retirer", () -> Ui.confirm(this, "Retirer cette liste ?", "« " + p.name + " » sera retirée de l'application. Tes enregistrements restent.", "Retirer", () -> { group = ""; lib.remove(p); }));
+        m.show();
+    }
+
+    private void addPlaylist() {
+        new Ui.Menu(this, "Ajouter une liste")
+                .add("Lien M3U ou serveur (avec ou sans identifiant)", () -> editLink(null))
+                .add("Ouvrir un fichier M3U", this::addFile)
+                .add("Free-TV : chaînes gratuites, par pays", () -> added("Free-TV", "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8", "", ""))
+                .add("iptv-org : catalogue public mondial, par catégorie", () -> added("iptv-org", "https://iptv-org.github.io/iptv/index.m3u", "", ""))
+                .show();
+    }
+
+    private void added(String name, String url, String user, String password) {
+        group = "";
+        for (Library.Playlist p : lib.playlists()) if (p.url.equals(url) && p.user.equals(user)) {
+            if (p.password.equals(password)) lib.select(p); else lib.edit(p, p.name, url, user, password);
+            return;
+        }
+        lib.add(name, url, user, password, null);
+    }
+
+    /** old null: adds a list. */
+    private void editLink(Library.Playlist old) {
+        LinearLayout l = Ui.box(this, true);
+        l.setPadding(dp(20), dp(12), dp(20), dp(8));
+        EditText url = Ui.field(this, "Lien M3U ou adresse du serveur"), user = Ui.field(this, "Identifiant (si demandé)"),
+                password = Ui.field(this, "Mot de passe (si demandé)"), name = Ui.field(this, "Nom de la liste (facultatif)");
+        url.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        user.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        int hidden = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD, clear = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD;
+        password.setInputType(hidden);
+        CheckBox show = new CheckBox(this);
+        show.setText("Afficher le mot de passe");
+        show.setTextColor(Ui.MUTED);
+        show.setOnCheckedChangeListener((b, on) -> {
+            password.setInputType(on ? clear : hidden);
+            password.setSelection(password.length());
+        });
+        for (EditText e : new EditText[] {user, password, url}) e.setTypeface(android.graphics.Typeface.DEFAULT);
+        if (old != null) {
+            url.setText(old.url);
+            user.setText(old.user);
+            password.setText(old.password);
+            name.setText(old.name);
+        }
+        for (View v : new View[] {url, user, password, show, name}) l.addView(v, Ui.margin(Ui.lp(-1, -2, 0), 0, 0, 0, dp(10)));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(l);
+        AlertDialog d = new AlertDialog.Builder(this).setTitle(old == null ? "Ajouter une liste" : "Modifier la liste").setView(scroll)
+                .setPositiveButton(old == null ? "Ajouter" : "Enregistrer", null).setNegativeButton("Annuler", null).create();
+        d.show();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String u, n = name.getText().toString().trim(), id = user.getText().toString().trim(), pw = password.getText().toString().trim();
+            try { u = Access.normalize(url.getText().toString()); } catch (IOException e) { url.setError("Adresse invalide"); url.requestFocus(); return; }
+            if (id.isEmpty() && !pw.isEmpty()) { user.setError("Identifiant manquant"); user.requestFocus(); return; }
+            if (n.isEmpty()) n = Uri.parse(u).getHost();
+            if (n == null) n = "Ma liste";
+            d.dismiss();
+            if (old == null) { added(n, u, id, pw); return; }
+            group = "";
+            lib.edit(old, n, u, id, pw);
+        });
+        (old != null && lib.loginProblem ? user : url).requestFocus();
+    }
+
+    private void addFile() {
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_FILE);
+        } catch (ActivityNotFoundException e) {
+            toast("Cet appareil n'a pas de sélecteur de fichiers. Utilise un lien M3U.");
+        }
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        if (code != PICK_FILE || result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri u = data.getData();
+        String name = u.getLastPathSegment();
+        if (name == null) name = "Fichier";
+        name = name.substring(Math.max(name.lastIndexOf('/'), name.lastIndexOf(':')) + 1);
+        try {
+            InputStream in = getContentResolver().openInputStream(u);
+            if (in == null) throw new IOException("fichier vide");
+            group = "";
+            lib.add(name, "", "", "", in);
+        } catch (IOException | RuntimeException e) { toast("Lecture du fichier impossible."); }
+    }
+
+    private void storage() {
+        List<File> v = Recording.volumes(this);
+        File now = Recording.target(this);
+        Ui.Menu m = new Ui.Menu(this, "Où enregistrer ?");
+        for (int i = 0; i < v.size(); i++) {
+            File f = v.get(i);
+            m.add((f.equals(now) ? "✓  " : "") + (i == 0 ? "Mémoire interne" : "Carte SD ou clé USB " + i) + " (" + Text.size(f.getUsableSpace()) + " libres)", () -> {
+                lib.prefs().edit().putString("volume", f.getPath()).apply();
+                refresh();
+            });
+        }
+        m.show();
+    }
+
+    // ---- Previous crash ----
+
+    private void showCrash() {
+        File f = App.me.crashFile();
+        if (!f.exists()) return;
+        String s;
+        try (InputStream in = new FileInputStream(f)) {
+            s = new String(fr.moniptv.core.Http.readAll(in, 200_000), "UTF-8");
+        } catch (IOException e) { return; } finally { f.delete(); }
+        String log = s.length() > 6000 ? s.substring(0, 6000) : s;
+        new AlertDialog.Builder(this).setTitle("L'application s'est arrêtée la dernière fois").setMessage(log)
+                .setPositiveButton("Partager", (d, w) -> {
+                    try { startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, log), "Partager l'erreur")); } catch (ActivityNotFoundException ignored) { }
+                }).setNegativeButton("Fermer", null).show();
+    }
+}

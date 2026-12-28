@@ -1,0 +1,217 @@
+package fr.moniptv;
+
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.media.MediaMetadataRetriever;
+import android.util.Base64;
+import android.util.LruCache;
+import android.view.View;
+import android.widget.ImageView;
+import fr.moniptv.core.Auth;
+import fr.moniptv.core.Channel;
+import fr.moniptv.core.Http;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.LinkedBlockingDeque;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Loads thumbnails, with a memory and a disk cache. A thumbnail has several sources, tried in order:
+ * the playlist's own picture, the public logo database, then a picture taken from the video.
+ */
+final class Images {
+    private static final int MAX_PX = 400;
+    private static final String FRAME = "frame:", RECORDING = "rec:";
+    private static final LruCache<String, Bitmap> MEMORY = new LruCache<String, Bitmap>(32 << 20) {
+        @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
+    };
+    private static final Set<String> BROKEN = Collections.synchronizedSet(new HashSet<String>());
+    private static final ThreadPoolExecutor POOL = new ThreadPoolExecutor(4, 4, 30, TimeUnit.SECONDS, new LinkedBlockingDeque<Runnable>());
+
+    private Images() {}
+
+    static void load(ImageView v, View placeholder, Channel c) {
+        load(v, placeholder, c.auth, c.logo, c.spareLogo, FRAME + frameFile(c.url).getPath());
+    }
+
+    static void load(ImageView v, View placeholder, Recording r) {
+        load(v, placeholder, null, RECORDING + r.dir.getPath(), r.logo);
+    }
+
+    /** placeholder stays visible until a picture is there. */
+    private static void load(ImageView v, View placeholder, Auth auth, String... sources) {
+        StringBuilder t = new StringBuilder();
+        for (String s : sources) t.append(s).append('\n');
+        String tag = t.toString();
+        Bitmap ready = null;
+        for (String s : sources) {
+            if (s.isEmpty() || BROKEN.contains(s)) continue;
+            ready = MEMORY.get(s);
+            break; // a later source must not replace a better one that is still to load
+        }
+        if (ready == null && tag.equals(v.getTag()) && v.getDrawable() != null) return; // already showing the best one found
+        v.setTag(tag);
+        show(v, placeholder, ready);
+        if (ready != null) return;
+        POOL.execute(() -> {
+            if (!tag.equals(v.getTag())) return; // scrolled away
+            for (String s : sources) {
+                if (s.isEmpty()) continue;
+                Bitmap b = MEMORY.get(s);
+                if (b == null) b = read(s, auth);
+                if (b == null) continue;
+                MEMORY.put(s, b);
+                Bitmap done = b;
+                App.UI.post(() -> { if (tag.equals(v.getTag())) show(v, placeholder, done); });
+                return;
+            }
+        });
+    }
+
+    private static void show(ImageView v, View placeholder, Bitmap b) {
+        v.setImageBitmap(b);
+        if (b == null) v.setImageDrawable(null);
+        placeholder.setVisibility(b == null ? View.VISIBLE : View.INVISIBLE);
+    }
+
+    private static Bitmap read(String s, Auth auth) {
+        try {
+            if (s.startsWith(FRAME)) return decode(new File(s.substring(FRAME.length())));
+            if (s.startsWith(RECORDING)) return recording(new File(s.substring(RECORDING.length())));
+            if (BROKEN.contains(s)) return null;
+            Bitmap b = fetch(s, auth);
+            if (b == null) BROKEN.add(s);
+            return b;
+        } catch (Http.StatusException e) {
+            if (e.code < 500 && e.code != 429) BROKEN.add(s);
+        } catch (IOException e) {
+            // Network trouble: try again next time.
+        } catch (RuntimeException | OutOfMemoryError e) {
+            BROKEN.add(s);
+        }
+        return null;
+    }
+
+    private static File cache() { return new File(App.me.getCacheDir(), "logos"); }
+
+    private static Bitmap fetch(String source, Auth auth) throws IOException {
+        if (source.startsWith("data:")) {
+            int comma = source.indexOf(',');
+            if (comma < 0 || !source.substring(0, comma).endsWith("base64")) return null;
+            byte[] d = Base64.decode(source.substring(comma + 1), Base64.DEFAULT);
+            return BitmapFactory.decodeByteArray(d, 0, d.length);
+        }
+        String url = Http.clean(source);
+        if (!url.startsWith("http")) return null;
+        File dir = cache();
+        dir.mkdirs();
+        File f = new File(dir, Integer.toHexString(source.hashCode()) + "_" + source.length());
+        if (!f.exists()) {
+            HttpURLConnection c = new Http(null, null, auth).open(url, -1, -1);
+            byte[] d;
+            try (InputStream in = c.getInputStream()) { d = Http.readAll(in, 6_000_000); } finally { c.disconnect(); }
+            write(f, d);
+        }
+        Bitmap b = decode(f);
+        if (b == null) f.delete();
+        return b;
+    }
+
+    private static void write(File f, byte[] d) throws IOException {
+        File tmp = File.createTempFile("img", null, f.getParentFile());
+        try (OutputStream o = new FileOutputStream(tmp)) { o.write(d); }
+        if (!tmp.renameTo(f)) throw new IOException("Écriture impossible");
+    }
+
+    private static Bitmap decode(File f) {
+        if (!f.exists()) return null;
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(f.getPath(), o);
+        if (o.outWidth <= 1 || o.outHeight <= 1) return null; // not a picture, or an invisible dot
+        int s = 1;
+        while (Math.max(o.outWidth, o.outHeight) / (s * 2) >= MAX_PX) s *= 2;
+        o = new BitmapFactory.Options();
+        o.inSampleSize = s;
+        return BitmapFactory.decodeFile(f.getPath(), o);
+    }
+
+    // ---- Pictures taken from the video ----
+
+    private static File frameFile(String url) {
+        return new File(new File(App.me.getFilesDir(), "frames"), Integer.toHexString(url.hashCode()) + "_" + url.length() + ".jpg");
+    }
+
+    /** Where the player should store a picture of this content, or null when it already has a thumbnail. */
+    static File wanted(Channel c) {
+        if (c.url.startsWith("file:")) {
+            String path = android.net.Uri.parse(c.url).getPath();
+            File f = path == null ? null : new File(new File(path).getParentFile(), "thumb.jpg");
+            return f == null || f.exists() ? null : f;
+        }
+        boolean own = !c.logo.isEmpty() && !BROKEN.contains(c.logo), spare = !c.spareLogo.isEmpty() && !BROKEN.contains(c.spareLogo);
+        File f = frameFile(c.url);
+        return own || spare || f.exists() ? null : f;
+    }
+
+    /** Returns false for a black or uniform picture (opening credits, no signal). */
+    static boolean save(Bitmap b, File f) {
+        int min = 255, max = 0;
+        for (int y = 1; y < 12; y++) for (int x = 1; x < 16; x++) {
+            int p = b.getPixel(b.getWidth() * x / 16, b.getHeight() * y / 12);
+            int l = (Color.red(p) * 3 + Color.green(p) * 6 + Color.blue(p)) / 10;
+            min = Math.min(min, l);
+            max = Math.max(max, l);
+        }
+        if (max - min < 40) return false;
+        f.getParentFile().mkdirs();
+        File tmp = new File(f.getPath() + ".tmp");
+        try (OutputStream o = new FileOutputStream(tmp)) { b.compress(Bitmap.CompressFormat.JPEG, 85, o); } catch (IOException e) { tmp.delete(); return false; }
+        return tmp.renameTo(f);
+    }
+
+    private static Bitmap recording(File dir) {
+        File thumb = new File(dir, "thumb.jpg");
+        if (thumb.exists()) return decode(thumb);
+        String key = RECORDING + dir.getPath();
+        if (BROKEN.contains(key) || RecordService.isActive(dir)) return null;
+        Recording r = Recording.read(dir);
+        List<File> parts = r == null ? Collections.<File>emptyList() : r.parts("video");
+        if (parts.isEmpty()) return null;
+        BROKEN.add(key); // one attempt per session; the player can still add the picture later
+        MediaMetadataRetriever m = new MediaMetadataRetriever();
+        try {
+            m.setDataSource(parts.get(0).getPath());
+            for (long s : new long[] {60, 10, 2}) {
+                Bitmap b = m.getFrameAtTime(s * 1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                if (b == null) continue;
+                int w = Math.min(480, b.getWidth());
+                Bitmap small = Bitmap.createScaledBitmap(b, w, Math.max(1, b.getHeight() * w / b.getWidth()), true);
+                if (save(small, thumb)) return small;
+            }
+        } catch (RuntimeException e) {
+            // This device cannot read the file that way: the channel logo is used instead.
+        } finally {
+            try { m.release(); } catch (Exception ignored) { }
+        }
+        return null;
+    }
+
+    /** Forgets downloaded pictures so that they are fetched again. */
+    static void reset() {
+        MEMORY.evictAll();
+        BROKEN.clear();
+        File[] l = cache().listFiles();
+        if (l != null) for (File f : l) f.delete();
+    }
+}
