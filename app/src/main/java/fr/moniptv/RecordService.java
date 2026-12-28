@@ -141,6 +141,7 @@ public final class RecordService extends Service {
                 u.tries++;
                 u.at = r.bytes;
             } else u.tries = 0;
+            if (r.source.isEmpty()) r.source = Recorded.source(u.url);
             Job j = new Job();
             j.info = r;
             j.url = u.url;
@@ -209,8 +210,11 @@ public final class RecordService extends Service {
             return "Reprise du téléchargement…";
         }
         Recording r = new Recording();
-        r.title = ch.name;
+        r.title = ch.version == null ? ch.name : ch.name + " [" + ch.version + "]";
         r.type = ch.type;
+        r.country = ch.country();
+        r.version = ch.version == null ? "" : ch.version;
+        r.source = Recorded.source(ch.url);
         r.logo = ch.logo.isEmpty() ? ch.spareLogo : ch.logo;
         r.started = System.currentTimeMillis();
         r.dir = new File(base, new SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.ROOT).format(new Date()));

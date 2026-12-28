@@ -83,6 +83,8 @@ public final class Countries {
                 String c = BY_NAME.get(Text.fold(tvgCountry.trim()));
                 if (c != null) out.add(c);
             }
+            // "AR" is Argentina in the standard, but many providers write it for Arabic.
+            if (out.size() == 1 && out.get(0).equals("AR") && (arabic(group) || arabic(name))) return one("XA");
             if (out.size() == 1) return one(out.get(0));
             if (!out.isEmpty()) return out.toArray(new String[0]);
         }
@@ -106,6 +108,15 @@ public final class Countries {
         if (tag.isEmpty()) return id.isEmpty() ? NONE : one(id);
         return id.isEmpty() || id.equals(tag) ? one(tag) : new String[] {tag, id};
     }
+
+    private static boolean arabic(String s) {
+        if (s == null) return false;
+        for (int i = 0; i < s.length(); i++) if (s.charAt(i) >= 0x600 && s.charAt(i) < 0x700) return true;
+        return Text.fold(s).contains("arab");
+    }
+
+    /** Country or language written in a title, or an empty text. */
+    public static String ofTitle(String title) { return title(title); }
 
     /** Shared one-element array. */
     public String[] one(String c) {

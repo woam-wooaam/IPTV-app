@@ -28,6 +28,8 @@ public final class Recording {
     public long started, durationMs, bytes;
     /** Kind of the channel it comes from, or -1. */
     public int type = -1;
+    /** Which of several versions it is: country or language code, version as Channel.version, and Recorded.source(). Empty when unknown. */
+    public String country = "", version = "", source = "";
     /** How much of the film is here, or -1. */
     public int percent = -1;
 
@@ -42,6 +44,9 @@ public final class Recording {
         p.setProperty("bytes", String.valueOf(bytes));
         p.setProperty("percent", String.valueOf(percent));
         p.setProperty("type", String.valueOf(type));
+        p.setProperty("country", country);
+        p.setProperty("version", version);
+        p.setProperty("source", source);
         try (OutputStream o = new FileOutputStream(new File(dir, "info.properties"))) { p.store(o, null); }
     }
 
@@ -59,6 +64,9 @@ public final class Recording {
         r.bytes = number(p.getProperty("bytes"));
         r.percent = (int) number(p.getProperty("percent", "-1"));
         r.type = (int) number(p.getProperty("type", "-1"));
+        r.country = p.getProperty("country", "");
+        r.version = p.getProperty("version", "");
+        r.source = p.getProperty("source", "");
         return r;
     }
 

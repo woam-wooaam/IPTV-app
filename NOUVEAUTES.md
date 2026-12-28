@@ -1,3 +1,4 @@
-- Lecteur externe (VLC, MX Player…) : pour une vidéo, ou pour toutes avec « Lecteur vidéo »
-- Marche aussi avec les enregistrements, et reprend où tu en étais si le lecteur le permet
-- Correction : le partage trouve de nouveau les applications installées sur Android 11 et plus
+- Séries en plusieurs langues : choix de la version sur la fiche, et langue écrite devant chaque épisode
+- Un enregistrement n'est plus signalé que sur la bonne version, et son titre dit laquelle
+- L'épisode suivant reste dans la même langue
+- « AR » n'est plus pris pour l'Argentine quand la catégorie est arabe

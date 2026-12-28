@@ -22,8 +22,10 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import fr.moniptv.core.Channel;
+import fr.moniptv.core.Countries;
 import fr.moniptv.core.Details;
 import fr.moniptv.core.History;
+import fr.moniptv.core.Shows;
 import fr.moniptv.core.Text;
 import fr.moniptv.core.Titles;
 import java.io.File;
@@ -44,6 +46,8 @@ public final class DetailActivity extends Activity {
     private boolean loading = true;
     private String problem = "";
     private int season = -1;
+    /** Chosen among Shows.versions(), or empty for all of them. Null until the page is made. */
+    private String version;
     private int request;
     /** Rows on screen: a season can hold hundreds of episodes, and each row costs time on a TV box. */
     private static final int STEP = 60;
@@ -258,7 +262,7 @@ public final class DetailActivity extends Activity {
         ownButton.setVisibility(r == null ? View.GONE : View.VISIBLE);
         ownButton.setCompoundDrawables(Ui.icon(this, R.drawable.ic_done, Ui.DONE, 22), null, null, null);
         ownText.setVisibility(r == null && n == 0 ? View.GONE : View.VISIBLE);
-        ownText.setText(r != null ? (Recorded.whole(r) ? "✓ " : "") + Recorded.label(r) + " · " + Text.size(r.bytes) + " · " + new java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.FRENCH).format(new java.util.Date(r.started))
+        ownText.setText(r != null ? (Recorded.whole(r) ? "✓ " : "") + Recorded.label(content, r) + " · " + Text.size(r.bytes) + " · " + new java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.FRENCH).format(new java.util.Date(r.started))
                 : "✓ " + n + (n > 1 ? " épisodes déjà enregistrés" : " épisode déjà enregistré"));
         if (series() && episodeList != null) showSeason();
     }
@@ -302,14 +306,63 @@ public final class DetailActivity extends Activity {
     /** The episode opened last, or the first one. */
     private Channel next() {
         String last = last();
-        for (Channel c : content.episodes) if (c.url.equals(last)) return c;
-        for (Channel c : content.episodes) if (c.season > 0) return c;
-        return content.episodes.get(0);
+        List<Channel> l = visible();
+        for (Channel c : l) if (c.url.equals(last)) return c;
+        // Last seen in another version: same episode in this one.
+        for (Channel o : content.episodes) if (o.url.equals(last) && o.episode > 0) for (Channel c : l) if (c.season == o.season && c.episode == o.episode) return c;
+        for (Channel c : l) if (c.season > 0) return c;
+        return l.get(0);
+    }
+
+    /** The episodes of the chosen version, each once. */
+    private List<Channel> visible() {
+        if (version == null) version = usual();
+        if (!version.isEmpty()) for (Channel c : content.episodes) if (version.equals(c.version)) return Shows.like(content.episodes, c);
+        return content.episodes;
+    }
+
+    /** The version chosen before for this series; else the one seen last, the country of the filter, then the language of the device. */
+    private String usual() {
+        List<String> all = Shows.versions(content);
+        if (all.isEmpty()) return "";
+        String kept = prefs().getString("version:" + content.url, null), last = last();
+        if (kept != null && (kept.isEmpty() || all.contains(kept))) return kept;
+        for (Channel c : content.episodes) if (c.url.equals(last) && c.version != null) return c.version;
+        for (String place : new String[] {prefs().getString("country", ""), java.util.Locale.getDefault().getCountry()})
+            for (Channel c : content.episodes) if (c.version != null && !place.isEmpty() && c.country().equals(place)) return c.version;
+        return "";
+    }
+
+    private void versions(LinearLayout page) {
+        List<String> all = Shows.versions(content);
+        if (all.isEmpty()) return;
+        visible(); // settles the choice
+        all.add("");
+        section(page, "Version");
+        LinearLayout row = Ui.box(this, false);
+        for (String v : all) {
+            String flag = "";
+            for (Channel c : content.episodes) if (v.equals(c.version) && !c.country().isEmpty()) { flag = Countries.flag(c.country()) + "  "; break; }
+            TextView t = Ui.button(this, v.isEmpty() ? "Toutes" : flag + v, 0, x -> {
+                version = v;
+                rows = STEP;
+                prefs().edit().putString("version:" + content.url, v).apply();
+                build();
+            });
+            t.setTag("version" + v);
+            t.setTextColor(v.equals(version) ? Ui.ACCENT : Ui.TEXT);
+            row.addView(t, Ui.margin(Ui.lp(-2, -2, 0), 0, 0, dp(8), 0));
+        }
+        HorizontalScrollView s = new HorizontalScrollView(this);
+        s.setHorizontalScrollBarEnabled(false);
+        s.addView(row);
+        page.addView(s, Ui.margin(Ui.lp(-1, -2, 0), 0, dp(10), 0, 0));
     }
 
     private void episodes(LinearLayout page) {
+        versions(page);
         TreeSet<Integer> all = new TreeSet<>();
-        for (Channel c : content.episodes) all.add(c.season);
+        for (Channel c : visible()) all.add(c.season);
         if (!all.contains(season)) season = next().season;
         section(page, "Épisodes");
         if (all.size() > 1) {
@@ -344,7 +397,7 @@ public final class DetailActivity extends Activity {
         String last = last();
         List<Channel> all = new ArrayList<>();
         int at = 0;
-        for (Channel c : content.episodes) if (c.season == season) {
+        for (Channel c : visible()) if (c.season == season) {
             if (c.url.equals(last)) at = all.size();
             all.add(c);
         }
@@ -353,8 +406,10 @@ public final class DetailActivity extends Activity {
             String extra = Titles.parse(c.name).episodeTitle, code = label(c);
             boolean running = RecordService.byUrl(c.url) != null;
             Recording had = running ? null : Recorded.of(c);
-            String own = had == null ? "" : "  ·  " + (Recorded.whole(had) ? "✓ " : "") + Recorded.label(had);
-            TextView t = Ui.button(this, code.isEmpty() ? c.name + own : code + own + (extra.isEmpty() ? "" : "  ·  " + extra), running ? R.drawable.ic_record : R.drawable.ic_play, v -> play(c));
+            // Named only when the list does not hold a single version: a replacement in another quality says so too.
+            String kind = c.version == null || c.version.equals(version) ? "" : "  ·  " + (c.country().isEmpty() ? "" : Countries.flag(c.country()) + " ") + c.version;
+            String own = had == null ? "" : "  ·  " + (Recorded.whole(had) ? "✓ " : "") + Recorded.label(c, had);
+            TextView t = Ui.button(this, code.isEmpty() ? c.name + kind + own : code + kind + own + (extra.isEmpty() ? "" : "  ·  " + extra), running ? R.drawable.ic_record : R.drawable.ic_play, v -> play(c));
             if (running) t.setCompoundDrawables(Ui.icon(this, R.drawable.ic_record, Ui.REC, 22), null, null, null);
             if (had != null) t.setCompoundDrawables(Ui.icon(this, Recorded.whole(had) ? R.drawable.ic_done : R.drawable.ic_pause, Ui.DONE, 22), null, null, null);
             if (c.url.equals(last)) t.setTextColor(Ui.ACCENT);
@@ -378,7 +433,7 @@ public final class DetailActivity extends Activity {
 
     private void menu(Channel c) {
         RecordService.Job j = RecordService.byUrl(c.url);
-        Ui.Menu m = new Ui.Menu(this, c.name).add("Lire", () -> play(c));
+        Ui.Menu m = new Ui.Menu(this, c.version == null ? c.name : c.name + " · " + c.version).add("Lire", () -> play(c));
         MainActivity.own(this, m, c);
         m.add("Lire avec un lecteur externe", () -> outside(c));
         if (j != null) MainActivity.stopping(m, j); else m.add(MainActivity.recordLabel(c), () -> MainActivity.record(this, c));
@@ -391,8 +446,9 @@ public final class DetailActivity extends Activity {
         Channel next = null;
         if (series()) {
             prefs().edit().putString("last:" + content.url, c.url).apply();
-            int i = content.episodes.indexOf(c) + 1;
-            if (i < content.episodes.size()) next = content.episodes.get(i);
+            List<Channel> q = Shows.like(content.episodes, c);
+            int i = q.indexOf(c) + 1;
+            if (i < q.size()) next = q.get(i);
         }
         Players.elsewhere(this, c, next, false, null);
     }
@@ -401,7 +457,7 @@ public final class DetailActivity extends Activity {
     @Override protected void onActivityResult(int code, int result, Intent data) { if (Players.result(code, data) && content != null) build(); }
 
     private void play(Channel c, boolean restart) {
-        List<Channel> q = series() ? content.episodes : Collections.singletonList(c);
+        List<Channel> q = series() ? Shows.like(content.episodes, c) : Collections.singletonList(c); // the next one in the same language
         if (series()) prefs().edit().putString("last:" + content.url, c.url).apply();
         Players.open(this, q, q.indexOf(c), restart);
     }

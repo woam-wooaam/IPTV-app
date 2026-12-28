@@ -21,6 +21,10 @@ public final class Channel {
     public String show;
     /** 0 when unknown. */
     public int season, episode;
+    /** For an episode of a series that comes in several versions: "France", "Monde arabe · 4K"... Null otherwise. */
+    public String version;
+    /** Another version of this episode has exactly the same name. */
+    public boolean twin;
     public String userAgent;
     public String referrer;
     /** Password of the playlist's server, or null. */
@@ -34,6 +38,9 @@ public final class Channel {
         if (searchKey == null) searchKey = Text.fold(name);
         return searchKey;
     }
+
+    /** Main country or language, or an empty text. */
+    public String country() { return countries.length == 0 ? "" : countries[0]; }
 
     public boolean inCountry(String code) {
         for (String c : countries) if (c.equals(code)) return true;

@@ -34,6 +34,7 @@ import fr.moniptv.core.Access;
 import fr.moniptv.core.Channel;
 import fr.moniptv.core.Countries;
 import fr.moniptv.core.History;
+import fr.moniptv.core.Shows;
 import fr.moniptv.core.Text;
 import java.io.File;
 import java.io.FileInputStream;
@@ -588,7 +589,7 @@ public final class MainActivity extends Activity {
                 sub = b.toString();
                 Recording had = Recorded.of(c);
                 int episodes = c.episodes == null ? 0 : Recorded.episodes(c);
-                String mine = had != null ? (Recorded.whole(had) ? "✓ " : "") + Recorded.label(had) : episodes > 0 ? "✓ " + episodes + (episodes > 1 ? " enregistrés" : " enregistré") : "";
+                String mine = had != null ? (Recorded.whole(had) ? "✓ " : "") + Recorded.label(c, had) : episodes > 0 ? "✓ " + episodes + (episodes > 1 ? " enregistrés" : " enregistré") : "";
                 if (h.badge != null) {
                     h.badge.setText(had != null && !Recorded.whole(had) && had.percent >= 0 ? had.percent + " %" : mine);
                     h.badge.setVisibility(mine.isEmpty() ? View.GONE : View.VISIBLE);
@@ -696,7 +697,7 @@ public final class MainActivity extends Activity {
     /** Series keep their list of episodes, so that the next one can follow. */
     private void resume(Channel c, boolean restart) {
         List<Channel> q = Collections.singletonList(c);
-        if (c.show != null) for (Channel s : lib.shows) if (s.url.equals(c.show) && s.episodes.contains(c)) { q = s.episodes; break; }
+        if (c.show != null) for (Channel s : lib.shows) if (s.url.equals(c.show) && s.episodes.contains(c)) { q = Shows.like(s.episodes, c); break; }
         Players.open(this, q, q.indexOf(c), restart);
     }
 

@@ -55,6 +55,42 @@ public class OwnTest {
         Shows.group(named);
         check("épisodes sans numéro", same(named.get(0), "Kaamelott Pilote 1") && !same(named.get(1), "Kaamelott Pilote 1") && same(named.get(2), "Dark saison 2") && !same(named.get(3), "Dark saison 2"));
         check("1x02", same(ch("Dark 1x02", "x", 1), "Dark 1x02"));
+        // Versions of the same episodes
+        List<Channel> two = new ArrayList<>();
+        for (int i = 1; i <= 3; i++) for (String p : new String[] {"AR", "FR"}) {
+            Channel c = ch("Casa S01E0" + i, "http://h/series/u/p/" + p + i + ".mkv", 2);
+            c.countries = new String[] {p};
+            c.groups = new String[] {"SERIES " + p};
+            two.add(c);
+        }
+        two.remove(4); // the third episode exists in French only
+        Channel casa = Shows.group(two).get(0);
+        check("versions nommées", Shows.versions(casa).equals(Arrays.asList("Argentine", "France")));
+        Channel fr1 = casa.episodes.get(1), ar1 = casa.episodes.get(0);
+        check("jumeaux", fr1.country().equals("FR") && fr1.twin && ar1.twin && !casa.episodes.get(4).twin);
+        check("suite dans la même langue", Shows.like(casa.episodes, fr1).size() == 3 && Shows.like(casa.episodes, ar1).size() == 2 && Shows.like(casa.episodes, fr1).get(1).country().equals("FR"));
+        check("enregistré : la bonne version", Owned.match(fr1, "s1", "Casa S01E01 [France]", "s1", "FR", "France") == Owned.YES && Owned.match(ar1, "s2", "Casa S01E01 [France]", "s1", "FR", "France") == Owned.NO);
+        check("adresse changée", Owned.match(fr1, "s9", "Casa S01E01 [France]", "s1", "FR", "France") == Owned.YES);
+        check("reçu d'un téléphone", Owned.match(fr1, "s1", "Casa S01E01 [France]", "", "", "") == Owned.YES && Owned.match(ar1, "s2", "Casa S01E01 [France]", "", "", "") == Owned.NO);
+        check("ancien enregistrement : version inconnue", Owned.match(fr1, "s1", "Casa S01E01", "", "", "") == Owned.MAYBE && Owned.match(casa.episodes.get(4), "s1", "Casa S01E03", "", "", "") == Owned.YES);
+        check("titre avec version reconnu", same(fr1, "Casa S01E01 [France]") && !same(fr1, "Casa S01E02 [France]"));
+        Channel heat = ch("Heat (1995)", "u", 1), chaleur = ch("AR | Heat (1995)", "v", 1);
+        heat.countries = new String[] {"FR"};
+        chaleur.countries = new String[] {"XA"};
+        check("films en deux langues", Owned.match(heat, "a", "Heat (1995)", "b", "XA", "") == Owned.NO && Owned.match(heat, "a", "Heat (1995)", "b", "FR", "") == Owned.YES && Owned.match(chaleur, "a", "FR | Heat (1995)", "", "", "") == Owned.NO);
+
+        // One language: quality, then category, then a number. A season in another quality does not cut the series.
+        List<Channel> q = Arrays.asList(ch("X S01E01 1080p", "1", 2), ch("X S01E01 4K", "2", 2), ch("X S01E02 1080p", "3", 2));
+        Channel x = Shows.group(q).get(0);
+        check("qualités", Shows.versions(x).equals(Arrays.asList("1080p", "4K")) && Shows.like(x.episodes, q.get(1)).equals(Arrays.asList(q.get(1), q.get(2))));
+        q = Arrays.asList(ch("X S01E01", "1", 2), ch("X S01E01", "2", 2), ch("X S01E02", "3", 2), ch("X S01E02", "4", 2));
+        x = Shows.group(q).get(0);
+        check("sans aucun indice", Shows.versions(x).equals(Arrays.asList("version 1", "version 2")) && Shows.like(x.episodes, q.get(0)).equals(Arrays.asList(q.get(0), q.get(2))));
+        q = Arrays.asList(ch("X S01E01", "1", 2), ch("X S01E01", "1", 2), ch("X S01E02", "3", 2));
+        x = Shows.group(q).get(0);
+        check("même adresse deux fois : une ligne", x.episodes.size() == 2 && Shows.versions(x).isEmpty() && q.get(0).version == null);
+        Countries k = new Countries();
+        check("AR arabe ou Argentine", k.detect("AR", null, null, "Séries arabes", "x")[0].equals("XA") && k.detect("AR", null, null, "NOVELAS", "مسلسل")[0].equals("XA") && k.detect("AR", null, null, "NOVELAS", "x")[0].equals("AR"));
         System.out.println(bad == 0 ? "favoris et déjà enregistrés : tests OK" : bad + " echecs");
     }
 }
