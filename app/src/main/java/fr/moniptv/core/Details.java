@@ -327,32 +327,6 @@ public final class Details {
         }
     }
 
-    /** One quick question to TMDB: only what classifying needs. Never null; nothing in it when TMDB does not know the title. */
-    public static Catalog.Info quick(String t, int y, boolean series, String key) throws IOException {
-        Catalog.Info i = new Catalog.Info();
-        i.asked = (int) (System.currentTimeMillis() / DAY);
-        try {
-            for (int turn = 0; turn < (y > 0 ? 2 : 1); turn++) {
-                JSONObject found = null;
-                int best = 49;
-                for (JSONObject r : list(tmdbGet("/search/" + (series ? "tv" : "movie") + "?language=fr-FR&query=" + enc(t) + (y > 0 && turn == 0 ? (series ? "&first_air_date_year=" : "&year=") + y : ""), key).optJSONArray("results"))) {
-                    int s = Titles.score(t, y, str(r, series ? "name" : "title"), str(r, series ? "original_name" : "original_title"), yearOf(str(r, series ? "first_air_date" : "release_date")));
-                    if (s > best) { best = s; found = r; }
-                }
-                if (found == null) continue;
-                JSONArray g = found.optJSONArray("genre_ids");
-                for (int k = 0; g != null && k < g.length(); k++) i.genres |= Genres.tmdb(g.optInt(k));
-                i.year = yearOf(str(found, series ? "first_air_date" : "release_date"));
-                i.language = str(found, "original_language");
-                if (!i.language.matches("[a-z]{2}")) i.language = "";
-                String k = Titles.key(t), french = Titles.key(str(found, series ? "name" : "title")), original = Titles.key(str(found, series ? "original_name" : "original_title"));
-                if (!french.equals(original)) i.titles = k.equals(french) ? Catalog.FRENCH_TITLE : k.equals(original) ? Catalog.ORIGINAL_TITLE : 0;
-                return i;
-            }
-        } catch (JSONException e) { throw new IOException("Réponse TMDB illisible"); }
-        return i;
-    }
-
     // ---- Wikipedia ----
 
     private void wikipedia(String t, int y, boolean series) throws IOException, JSONException {

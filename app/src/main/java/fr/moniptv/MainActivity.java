@@ -696,12 +696,8 @@ public final class MainActivity extends Activity {
             if (c.french != French.UNKNOWN) spoken++;
         }
         String now = Sorter.status();
-        boolean key = !DetailActivity.key().isEmpty();
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Classement des films et séries").setMessage(String.format(Locale.FRENCH, "%,d films et séries\nAnnée connue : %,d\nGenre connu : %,d\nLangue connue ou devinée : %,d\n\n%s",
-                films, year, kind, spoken, !now.isEmpty() ? now : key ? "Terminé." : "Terminé avec les informations du fournisseur. Une clé TMDB (gratuite) complète ce qui manque.")).setNegativeButton("Fermer", null)
-                .setNeutralButton("Relancer", (d, w) -> { lib.classify(true); toast("Classement relancé"); });
-        if (!key) b.setPositiveButton("Clé TMDB", (d, w) -> DetailActivity.askKey(this, () -> lib.classify(false)));
-        else b.setPositiveButton(Sorter.paused() ? "Reprendre TMDB" : "Pause TMDB", (d, w) -> Sorter.pause(!Sorter.paused()));
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Classement des films et séries").setMessage(String.format(Locale.FRENCH, "%,d films et séries\nAnnée connue : %,d\nGenre connu : %,d\nLangue connue ou devinée : %,d\n\n%s\n\nInformations : ton fournisseur et Wikidata. Le catalogue est lu sur cet appareil, ta liste n'est envoyée nulle part.",
+                films, year, kind, spoken, now.isEmpty() ? "Terminé." : now)).setNegativeButton("Fermer", null).setPositiveButton("Relancer", (d, w) -> { lib.classify(true); toast("Classement relancé"); });
         b.show();
     }
 
@@ -1203,7 +1199,7 @@ public final class MainActivity extends Activity {
         });
         m.add("Cache des images", this::imageCache);
         m.add("Classement des films et séries", this::sorting);
-        m.add("Fiches films et séries (clé TMDB)", () -> DetailActivity.askKey(this, () -> lib.classify(false)));
+        m.add("Résumés plus complets (clé TMDB, facultatif)", () -> DetailActivity.askKey(this, () -> { }));
         m.add("Stockage des enregistrements", this::storage);
         m.add("Réception depuis un téléphone", () -> TvLink.settings(this));
         m.add("Débit et qualité", () -> Quality.choose(this));

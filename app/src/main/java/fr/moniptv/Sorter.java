@@ -6,6 +6,7 @@ import android.net.NetworkInfo;
 import fr.moniptv.core.Catalog;
 import fr.moniptv.core.Channel;
 import fr.moniptv.core.Details;
+import fr.moniptv.core.Facts;
 import fr.moniptv.core.French;
 import fr.moniptv.core.Http;
 import fr.moniptv.core.Shows;
@@ -16,14 +17,15 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
+import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -31,14 +33,17 @@ import java.util.concurrent.Executors;
 
 /**
  * Classifies films and series by year, kind and language, in the background: names and categories first,
- * then what the provider knows about all of them at once, then TMDB for the rest, one title at a time.
+ * then what the provider knows about all of them at once, then the file of Facts, made from Wikidata, for the rest.
+ * Nobody is told what the playlist holds: that file is downloaded whole and searched here.
  */
 final class Sorter {
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor(r -> new Thread(() -> {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
         r.run();
     }, "sorter"));
-    private static final int DAYS = 60;
+    /** Replaced in tests. */
+    static String facts = "https://github.com/" + Updater.REPOSITORY + "/releases/download/catalogue/catalogue.txt.gz";
+    private static final long MONTH = 30L * 24 * 3600 * 1000, LARGEST = 60_000_000;
     private static final long WEEK = 7L * 24 * 3600 * 1000;
 
     /** A newer list makes the work on the older one stop. */
@@ -55,8 +60,6 @@ final class Sorter {
     }
 
     private static SharedPreferences prefs() { return App.me.library.prefs(); }
-    static boolean paused() { return prefs().getBoolean("sortPaused", false); }
-    static void pause(boolean on) { prefs().edit().putBoolean("sortPaused", on).apply(); }
     static String status() { return status; }
 
     static void start(List<Channel> channels, List<Channel> shows, String id, File list, boolean again) {
@@ -77,18 +80,16 @@ final class Sorter {
         if (names == null) return;
         applyAll(me, items, names);
 
-        String key = DetailActivity.key();
-        if (!usable()) { status = "Pas de Wi-Fi : le classement continuera plus tard."; return; }
+        // The provider first: it knows its own files.
         long last = prefs().getLong("provided:" + id, 0);
-        if ((again || System.currentTimeMillis() - last > WEEK) && !items.isEmpty()) {
+        if ((again || System.currentTimeMillis() - last > WEEK) && !items.isEmpty() && usable()) {
             status = "Lecture des informations du fournisseur…";
             if (provider(me, items, films, shows)) prefs().edit().putLong("provided:" + id, System.currentTimeMillis()).apply();
             catalog().save();
             if (me != run) return;
             applyAll(me, items, names);
         }
-        if (key.isEmpty()) { status = ""; return; }
-        ask(me, items, names, key);
+        search(me, items, names, again);
     }
 
     /** Null when a newer list has arrived. Reading a title is slow: the result is kept until the list changes. */
@@ -180,61 +181,61 @@ final class Sorter {
         return answered;
     }
 
-    /** What is still unknown, one title at a time. Several lines of the same film are one question. */
-    private static void ask(int me, List<Channel> items, Catalog.Name[] names, String key) {
+    /** What is still unknown is looked up in the file, all at once. */
+    private static void search(int me, List<Channel> items, Catalog.Name[] names, boolean again) {
         Catalog k = catalog();
-        int today = (int) (System.currentTimeMillis() / (24L * 3600 * 1000));
-        Map<String, List<Integer>> todo = new LinkedHashMap<>();
+        status = "Lecture du catalogue…";
+        String problem = null;
+        File f = new File(App.me.getFilesDir(), "facts.gz");
+        if (again || !f.exists() || System.currentTimeMillis() - f.lastModified() > MONTH) {
+            if (usable()) try { download(f); } catch (IOException | RuntimeException e) { problem = "Catalogue injoignable : " + Library.explain(e); }
+            else if (!f.exists()) problem = "Pas de Wi-Fi : le catalogue sera téléchargé plus tard.";
+        }
+        if (!f.exists()) { status = problem; return; }
+        int day = (int) (f.lastModified() / (24L * 3600 * 1000));
+        // Several lines of the same film are one question.
+        Map<String, Facts.Want> wants = new HashMap<>();
         for (int i = 0; i < names.length; i++) {
             Channel c = items.get(i);
             String id = Catalog.key(c);
-            if (id == null || c.year > 0 && c.genres != 0 && c.french != French.UNKNOWN) continue;
+            if (id == null || wants.containsKey(id) || c.year > 0 && c.genres != 0 && c.french != French.UNKNOWN) continue;
             Catalog.Info info = k.get(id);
-            if (info != null && info.asked > 0 && today - info.asked < DAYS) continue;
-            List<Integer> l = todo.get(id);
-            if (l == null) todo.put(id, l = new ArrayList<>());
-            l.add(i);
+            if (info != null && info.asked == day && !again) continue;
+            wants.put(id, new Facts.Want(names[i].title, names[i].year > 0 ? names[i].year : c.year, c.episodes != null));
         }
-        int done = 0, failures = 0, total = todo.size();
-        long told = System.currentTimeMillis();
-        for (Map.Entry<String, List<Integer>> e : todo.entrySet()) {
-            while (me == run && (paused() || PlayerActivity.playing != null || CompressService.running())) {
-                status = (paused() ? "En pause : " : "Attend la fin de la vidéo : ") + done + " sur " + total;
-                sleep(2000);
-            }
+        if (!wants.isEmpty()) try (InputStream in = new FileInputStream(f)) {
+            Facts.find(in, new ArrayList<>(wants.values()));
             if (me != run) return;
-            status = "Recherche sur TMDB : " + done + " sur " + total;
-            int first = e.getValue().get(0);
-            long began = System.currentTimeMillis();
-            try {
-                k.put(e.getKey(), Details.quick(names[first].title, names[first].year, items.get(first).episodes != null, key));
-                for (int i : e.getValue()) k.apply(items.get(i), names[i]);
-                done++;
-                failures = 0;
-            } catch (Details.BadKey x) {
-                status = "Clé TMDB refusée";
-                break;
-            } catch (IOException x) {
-                boolean busy = x instanceof Http.StatusException && ((Http.StatusException) x).code == 429;
-                if (++failures > 8 || !usable()) { status = "TMDB injoignable : la suite au prochain lancement."; break; }
-                sleep(busy ? 10_000 : failures * 1000L);
+            for (Map.Entry<String, Facts.Want> e : wants.entrySet()) {
+                Catalog.Info i = e.getValue().found == null ? new Catalog.Info() : e.getValue().found;
+                i.asked = day;
+                k.put(e.getKey(), i);
             }
-            // The screen is not redrawn for each title, and TMDB is not rushed.
-            if (System.currentTimeMillis() - told > 30_000) {
-                told = System.currentTimeMillis();
-                k.save();
-                tell(me);
-            }
-            sleep(Math.max(0, 100 - (System.currentTimeMillis() - began)));
+            k.save();
+            applyAll(me, items, names);
+        } catch (IOException e) {
+            f.delete(); // damaged: fetched again next time
+            problem = "Catalogue abîmé : il sera téléchargé de nouveau.";
         }
-        if (done == total) status = "";
-        French.spread(items);
-        k.save();
-        if (done > 0) tell(me);
+        status = problem == null ? "" : problem;
     }
 
-    private static void sleep(long ms) {
-        try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    private static void download(File f) throws IOException {
+        status = "Téléchargement du catalogue (7 Mo)…";
+        File tmp = new File(f.getPath() + ".tmp");
+        HttpURLConnection c = new Http(null, null).open(facts, -1, -1);
+        long total = 0;
+        try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
+            byte[] b = new byte[1 << 16];
+            for (int n; (n = in.read(b)) > 0;) {
+                if ((total += n) > LARGEST) throw new IOException("fichier trop gros");
+                out.write(b, 0, n);
+            }
+        } finally { c.disconnect(); }
+        if (c.getContentLength() > 0 && total != c.getContentLength() || !tmp.renameTo(f)) {
+            tmp.delete();
+            throw new IOException("téléchargement incomplet");
+        }
     }
 
     // ---- What the video or the person says ----

@@ -16,8 +16,8 @@ import java.util.Map;
 
 /** What was learned about films and series: year, kinds, language. Kept from one start to the next. Usable from any thread. */
 public final class Catalog {
-    /** Info.titles: the provider writes the French title although the original one is different, or the reverse. */
-    public static final int FRENCH_TITLE = 1, ORIGINAL_TITLE = 2;
+    /** Info.titles: the playlist writes the French title although the original one is different. */
+    public static final int FRENCH_TITLE = 1;
     /** Language found in the video, or given by the person, who is always right. In this order: the higher wins. */
     public static final int NOTHING = -1, HEARD_NO = 0, HEARD_YES = 1, SAID_NO = 2, SAID_YES = 3;
 
@@ -25,7 +25,7 @@ public final class Catalog {
         public int year, genres, titles;
         /** Original language, two letters, or an empty text. */
         public String language = "";
-        /** Day of the last question to TMDB, 0 for never. */
+        /** Day of the file of Facts that was searched, 0 for never. */
         public int asked;
 
         public boolean complete() { return year > 0 && genres != 0; }

@@ -27,6 +27,7 @@ public class BuildCatalogue {
     static final class Work {
         int year, links, genres;
         String language = "";
+        final Set<String> languages = new TreeSet<>();
         final Set<String> french = new LinkedHashSet<>(), other = new LinkedHashSet<>();
     }
 
@@ -74,9 +75,16 @@ public class BuildCatalogue {
         all(now, "SELECT DISTINCT ?f ?t WHERE { " + base + " ?f wdt:P1476 ?t . }", r -> title(works, r, false));
         all(now, "SELECT DISTINCT ?f ?i WHERE { " + base + " ?f wdt:P364 ?o . ?o wdt:P218 ?i . }", r -> {
             Work w = works.get(r[0]);
-            // Several languages: French counts most here, then the first one given.
-            if (w != null && r[1].matches("[a-z]{2}") && (w.language.isEmpty() || r[1].equals("fr"))) w.language = r[1];
+            if (w != null && r[1].matches("[a-z]{2}")) w.languages.add(r[1]);
         });
+        Set<String> france = new HashSet<>();
+        all(now, "SELECT DISTINCT ?f WHERE { " + base + " ?f wdt:P495 wd:Q142 . }", r -> france.add(r[0]));
+        for (Map.Entry<String, Work> e : works.entrySet()) {
+            Set<String> l = e.getValue().languages;
+            if (l.isEmpty()) continue;
+            // A few words of French in an American film do not make it a French one.
+            e.getValue().language = l.contains("fr") && (l.size() == 1 || france.contains(e.getKey())) ? "fr" : l.contains("en") ? "en" : l.iterator().next().equals("fr") && l.size() > 1 ? new ArrayList<>(l).get(1) : l.iterator().next();
+        }
         Map<String, Integer> kinds = new HashMap<>();
         Map<String, String> names = new HashMap<>();
         all(now, "SELECT DISTINCT ?g ?t WHERE { " + base + " ?f wdt:P136 ?g . ?g rdfs:label ?t . FILTER(LANG(?t) = \"fr\" || LANG(?t) = \"en\") }", r -> {

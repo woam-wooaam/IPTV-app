@@ -282,11 +282,6 @@ public final class DetailActivity extends Activity {
         TextView spoken = Ui.button(this, French.LABELS[content.french], R.drawable.ic_subtitles, v -> language());
         spoken.setTag("spoken");
         row.addView(spoken, Ui.margin(Ui.lp(-2, -2, 0), 0, 0, dp(8), 0));
-        if (key().isEmpty()) {
-            TextView k = Ui.button(this, "Ajouter une clé TMDB", R.drawable.ic_settings, v -> askKey(this, () -> { build(); load(true); }));
-            k.setTag("key");
-            row.addView(k, Ui.lp(-2, -2, 0));
-        }
         HorizontalScrollView s = new HorizontalScrollView(this);
         s.setHorizontalScrollBarEnabled(false);
         s.addView(row);
@@ -608,7 +603,7 @@ public final class DetailActivity extends Activity {
         LinearLayout l = Ui.box(a, true);
         int p = Ui.dp(a, 20);
         l.setPadding(p, p / 2, p, 0);
-        l.addView(Ui.text(a, "TMDB fournit résumés en français, affiches et bandes-annonces, et complète le classement par genre, année et langue (les titres de ta liste lui sont envoyés). Crée un compte gratuit sur themoviedb.org, puis Paramètres > API, et colle ici ta clé. "
+        l.addView(Ui.text(a, "TMDB fournit résumés en français, affiches et bandes-annonces. Crée un compte gratuit sur themoviedb.org, puis Paramètres > API, et colle ici ta clé. "
                 + "Laisse vide pour t'en passer.", 14, Ui.MUTED, false));
         EditText e = Ui.field(a, "Clé TMDB");
         e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);

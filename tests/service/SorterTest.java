@@ -12,6 +12,21 @@ import java.util.*;
 public class SorterTest {
     static final List<String> asked = Collections.synchronizedList(new ArrayList<>());
     static volatile int status = 200;
+    static byte[] gz;
+
+    static byte[] zip(String... lines) throws IOException {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        try (Writer w = new OutputStreamWriter(new java.util.zip.GZIPOutputStream(b), StandardCharsets.UTF_8)) { for (String l : lines) w.write(l + "\n"); }
+        return b.toByteArray();
+    }
+
+    static String fact(String kind, String title, int year, String genres, String language, boolean french, int links) { return Facts.line(kind.equals("s"), Titles.key(title), year, Genres.of(genres), language, french, links); }
+
+    static String look(String title, int year, boolean series) throws IOException {
+        Facts.Want w = new Facts.Want(title, year, series);
+        Facts.find(new ByteArrayInputStream(gz), Arrays.asList(w));
+        return w.found == null ? "-" : w.found.year + " " + Genres.text(w.found.genres, 5) + " " + w.found.language + (w.found.titles == Catalog.FRENCH_TITLE ? " titre français" : "");
+    }
     static int bad;
 
     static void check(String what, boolean ok) { if (!ok) bad++; System.out.println((ok ? "ok     " : "ECHEC  ") + what); }
@@ -38,7 +53,7 @@ public class SorterTest {
     public static void main(String[] a) throws Exception {
         check("genres des catégories", kinds("FR | ACTION & AVENTURE").equals("Action, Aventure") && kinds("Sci-Fi, Horror").equals("Science-fiction, Horreur") && kinds("FILMS D'ÉPOUVANTE").equals("Horreur") && kinds("Dessins animés").equals("Animation")
                 && kinds("Comédie dramatique").equals("Comédie, Drame") && kinds("NETFLIX").isEmpty() && kinds("STAR WARS").isEmpty() && kinds("WARNER").isEmpty() && kinds("Guerre").equals("Guerre") && kinds("Transports").isEmpty());
-        check("genres TMDB", Genres.text(Genres.tmdb(10759), 9).equals("Action, Aventure") && Genres.text(Genres.tmdb(878), 9).equals("Science-fiction") && Genres.tmdb(1) == 0);
+        check("genres de Wikidata", kinds("film noir").equals("Policier") && kinds("telenovela").equals("Drame, Romance") && kinds("newsreel").equals("Documentaire") && kinds("soap opera").equals("Drame") && kinds("space opera").equals("Science-fiction") && kinds("opéra").equals("Musique et spectacle"));
 
         String[][] sure = {{"Heat VF", null}, {"Dune FRENCH 1080p", null}, {"Heat", "FILMS VF"}, {"Le Dîner TRUEFRENCH", null}};
         for (String[] s : sure) check("sûr : " + s[0], french(s[0], s[1]) == French.YES);
@@ -76,17 +91,14 @@ public class SorterTest {
             asked.add(p + " " + URLDecoder.decode(q, "UTF-8").replaceAll(".*(query|action)=([^&]*).*", "$2"));
             if (p.equals("/player_api.php") && q.contains("get_vod_streams")) body = "[{\"num\":1,\"name\":\"Heat\",\"stream_id\":11,\"genre\":\"Crime, Drama\",\"release_date\":\"1995-12-15\"},{\"name\":\"rien\",\"stream_id\":12},{\"stream_id\":\"13\",\"name\":\"a \\\"{\\\" b\",\"genre\":\"Comédie\"}]";
             else if (p.equals("/player_api.php")) body = "[{\"name\":\"FR| Dark (2017)\",\"genre\":\"Science-Fiction, Drama\",\"releaseDate\":\"2017-12-01\"},{\"name\":\"Casa\",\"genre\":\"Drama\",\"releaseDate\":\"2016-01-01\"}]";
-            else if (p.endsWith("/movie") && q.contains("Shawshank")) body = "{\"results\":[{\"id\":1,\"title\":\"Les Évadés\",\"original_title\":\"The Shawshank Redemption\",\"release_date\":\"1994-09-23\",\"genre_ids\":[18,80],\"original_language\":\"en\"}]}";
-            else if (p.endsWith("/movie") && q.contains("Amelie")) body = "{\"results\":[{\"id\":2,\"title\":\"Amelie\",\"original_title\":\"Amelie\",\"release_date\":\"2001-04-25\",\"genre_ids\":[35,10749],\"original_language\":\"fr\"}]}";
-            else body = "{\"results\":[]}";
-            byte[] b = body.getBytes(StandardCharsets.UTF_8);
+            byte[] b = p.equals("/facts") ? gz : body.getBytes(StandardCharsets.UTF_8);
             x.sendResponseHeaders(status, b.length);
             x.getResponseBody().write(b);
             x.close();
         });
         s.start();
         String base = "http://127.0.0.1:" + s.getAddress().getPort();
-        Details.tmdb = base + "/3";
+        Sorter.facts = base + "/facts";
         App.me = new App();
         App.me.files = new File(a[0], "files");
         App.me.files.mkdirs();
@@ -102,28 +114,36 @@ public class SorterTest {
         App.me.library.shows = shows;
         Channel dark = shows.get(0), casa = shows.get(1);
 
-        Sorter.start(all, shows, "p", list, false);
-        wait("sans clé : fournisseur seul", () -> heat.year == 1995 && casa.year == 2016 && Sorter.status().isEmpty());
-        check("films du fournisseur", Genres.text(heat.genres, 9).equals("Policier, Drame") && Genres.text(fun.genres, 9).equals("Comédie") && fun.year == 1999 && Genres.text(none.genres, 9).equals("Action") && none.year == 0);
-        check("séries du fournisseur", Genres.text(dark.genres, 9).equals("Drame, Science-fiction") && dark.year == 2017 && dark.french == French.YES && casa.french == French.UNKNOWN);
-        check("TMDB pas dérangé", asked.size() == 2);
+        gz = zip(fact("f", "The Shawshank Redemption", 1994, "drame, policier", "en", false, 90), fact("f", "Les Évadés", 1994, "drame, policier", "en", true, 90), fact("f", "Amélie", 2001, "comédie, romance", "fr", false, 80), "ligne abîmée", "f\tx\ty",
+                fact("f", "Dune", 1984, "science-fiction, aventure", "en", false, 60), fact("f", "Dune", 2021, "science-fiction, drame", "en", false, 80), fact("f", "Le Cid", 1961, "histoire", "en", false, 3), fact("f", "Le Cid", 1910, "drame", "fr", false, 40),
+                fact("f", "Casa", 1990, "horreur", "en", false, 50), fact("s", "Casa", 2016, "drame", "es", false, 5), fact("s", "Lost", 2004, "aventure", "en", false, 70), fact("f", "Zzz", 1950, "western", "fr", false, 1));
+        check("année donnée : le bon film", look("Dune", 2021, false).equals("2021 Drame, Science-fiction en") && look("Dune", 1984, false).equals("1984 Aventure, Science-fiction en") && look("Dune", 1985, false).startsWith("1984") && look("Dune", 2000, false).equals("-"));
+        check("sans année, deux films aussi connus : seulement ce qui est commun", look("Dune", 0, false).equals("0 Science-fiction en"));
+        check("sans année, un film bien plus connu", look("Le Cid", 0, false).equals("1910 Drame fr"));
+        check("titre français", look("Les Évadés", 0, false).equals("1994 Policier, Drame en titre français") && look("The Shawshank Redemption", 0, false).equals("1994 Policier, Drame en"));
+        check("film et série de même nom", look("Casa", 0, true).equals("2016 Drame es") && look("Casa", 0, false).equals("1990 Horreur en"));
+        check("série datée par sa dernière saison", look("Lost", 2010, true).startsWith("2004") && look("Lost", 1999, true).equals("-"));
+        check("inconnu", look("Rien du tout", 0, false).equals("-"));
 
-        DetailActivity.key = "abc";
+        Sorter.start(all, shows, "p", list, false);
+        wait("classement fini", () -> amelie.year == 2001 && Sorter.status().isEmpty());
+        check("films du fournisseur", heat.year == 1995 && Genres.text(heat.genres, 9).equals("Policier, Drame") && Genres.text(fun.genres, 9).equals("Comédie") && fun.year == 1999 && Genres.text(none.genres, 9).equals("Western") && none.year == 1950);
+        check("séries du fournisseur", casa.year == 2016 && Genres.text(dark.genres, 9).equals("Drame, Science-fiction") && dark.year == 2017 && dark.french == French.YES && casa.french == French.UNKNOWN);
+        check("deux qualités, même film", amelie2.year == 2001 && amelie2.genres == amelie.genres && amelie.french == French.LIKELY);
+        check("titre anglais : langue inconnue", shaw.year == 1994 && shaw.french == French.UNKNOWN);
+        check("seulement des listes entières, aucun titre envoyé : " + asked, asked.equals(Arrays.asList("/player_api.php get_vod_streams", "/player_api.php get_series", "/facts null")));
         asked.clear();
-        PlayerActivity.playing = "x";
         Sorter.start(all, shows, "p", list, false);
         Thread.sleep(500);
-        check("laisse passer une vidéo", asked.isEmpty());
-        PlayerActivity.playing = null;
-        wait("TMDB complète", () -> amelie.year == 2001 && Sorter.status().isEmpty());
-        check("une question par film : " + asked, Collections.frequency(asked, "/3/search/movie Amelie") == 1 && !asked.toString().contains("get_vod") && !asked.toString().contains("Dark"));
-        check("deux qualités, même film", amelie2.year == 2001 && amelie2.genres == amelie.genres && amelie.french == French.LIKELY);
-        check("titre anglais d'un film qui a un titre français", shaw.year == 1994 && shaw.french == French.UNKNOWN);
-        asked.clear();
+        check("rien n'est redemandé", asked.isEmpty() && Sorter.status().isEmpty());
+        Files.write(new File(App.me.files, "facts.gz").toPath(), new byte[50]);
+        all.add(film("Les Évadés", m + "17.mkv", null));
+        Files.write(list.toPath(), new byte[11]);
         Sorter.start(all, shows, "p", list, false);
-        wait("rien n'est redemandé", () -> Sorter.status().isEmpty());
-        Thread.sleep(300);
-        check("rien n'est redemandé", asked.isEmpty());
+        wait("catalogue abîmé : dit", () -> Sorter.status().contains("abîmé"));
+        Sorter.start(all, shows, "p", list, false);
+        wait("puis téléchargé de nouveau", () -> all.get(all.size() - 1).year == 1994 && Sorter.status().isEmpty());
+        check("titre français : probable", all.get(all.size() - 1).french == French.LIKELY);
 
         Channel e1 = casa.episodes.get(0);
         Sorter.heard(e1, Arrays.asList("en", "fr"));
@@ -137,13 +157,11 @@ public class SorterTest {
         Thread.sleep(200);
         check("la main l'emporte", casa.french == French.OTHER);
 
-        status = 401;
-        all.add(film("Inconnu total", m + "17.mkv", null));
-        Files.write(list.toPath(), new byte[11]);
-        Sorter.start(all, shows, "p", list, false);
-        wait("clé refusée : dit et arrêté", () -> Sorter.status().contains("refusée"));
         status = 500;
+        Sorter.start(all, shows, "p", list, true);
+        wait("serveurs en panne : l'ancien catalogue sert encore", () -> Sorter.status().contains("injoignable") && heat.year == 1995);
         android.net.ConnectivityManager.metered = true;
+        new File(App.me.files, "facts.gz").delete();
         Sorter.start(all, shows, "p", list, true);
         wait("données mobiles : attend", () -> Sorter.status().contains("Wi-Fi"));
         check("pas d'erreur", App.errors.isEmpty());

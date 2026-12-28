@@ -40,7 +40,7 @@ import org.json.JSONObject;
  * Android installation: playlists, favourites and recordings are kept, and the person confirms it.
  */
 public final class Updater extends BroadcastReceiver {
-    private static final String REPOSITORY = "woam-wooaam/IPTV-app";
+    static final String REPOSITORY = "woam-wooaam/IPTV-app";
     /** Between two automatic checks. The button always asks: GitHub allows 60 requests an hour for each internet address. */
     private static final long QUIET = 6 * 3600_000L;
     private static final long MAX_APK = 200_000_000;

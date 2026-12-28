@@ -1,3 +1,2 @@
-- Films et séries classés par genre, année de sortie et langue, avec filtres et tri
-- Langue devinée quand le fournisseur ne la donne pas ; à vérifier ou corriger sur la fiche
-- Classement complété en arrière-plan par le fournisseur et, avec une clé, par TMDB
+- Classement sans TMDB ni clé : catalogue libre de 455 000 films et séries (Wikidata), lu sur l'appareil
+- Aucun titre de ta liste n'est envoyé, et le classement prend quelques secondes au lieu de plusieurs dizaines de minutes
