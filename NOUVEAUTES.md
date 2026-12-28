@@ -1,4 +1,4 @@
-- Section « Reprendre » : films, épisodes et enregistrements repartent où ils ont été arrêtés ; l'épisode suivant est proposé
-- Pays bien mieux reconnus : catégories, drapeaux, langues, lignes de séparation, base publique
-- Section, pays et catégorie gardés pour le prochain lancement
-- Enregistrement beaucoup plus léger pour les box TV
+- Android TV : correction de vidéos pouvant rester en pause au démarrage
+- Deuxième essai automatique avec un autre décodeur quand l'image n'apparaît pas
+- Message clair et informations techniques au lieu d'un écran noir (bouton « i » du lecteur)
+- « Ouvrir avec une autre application » (VLC, par exemple) par appui long

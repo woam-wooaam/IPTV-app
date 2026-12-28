@@ -27,6 +27,7 @@ import com.google.android.exoplayer2.ParserException;
 import com.google.android.exoplayer2.Player;
 import com.google.android.exoplayer2.RendererCapabilities;
 import com.google.android.exoplayer2.SimpleExoPlayer;
+import com.google.android.exoplayer2.analytics.AnalyticsListener;
 import com.google.android.exoplayer2.audio.AudioAttributes;
 import com.google.android.exoplayer2.extractor.DefaultExtractorsFactory;
 import com.google.android.exoplayer2.extractor.ts.DefaultTsPayloadReaderFactory;
@@ -45,6 +46,7 @@ import com.google.android.exoplayer2.trackselection.TrackSelectionArray;
 import com.google.android.exoplayer2.upstream.AuthHttpDataSource;
 import com.google.android.exoplayer2.upstream.DataSource;
 import com.google.android.exoplayer2.upstream.DefaultDataSourceFactory;
+import com.google.android.exoplayer2.upstream.DefaultLoadErrorHandlingPolicy;
 import com.google.android.exoplayer2.upstream.HttpDataSource;
 import com.google.android.exoplayer2.util.MimeTypes;
 import com.google.android.exoplayer2.video.VideoListener;
@@ -79,6 +81,11 @@ public final class PlayerActivity extends Activity implements Player.EventListen
     private int fit;
     private float ratio;
     private boolean dragging;
+    /** Second try with Android's software video decoders, when the hardware one shows nothing. */
+    private boolean software;
+    private boolean pictureShown, infoShown;
+    private String videoDecoder = "", audioDecoder = "", lastError = "";
+    private int dropped;
 
     private FrameLayout root;
     private SurfaceView surface;
@@ -95,6 +102,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
     private final Runnable jobs = this::updateRecord;
     private final Runnable picture = this::takePicture;
     private int pictures;
+    private final Runnable check = this::checkStart;
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (overlay.getVisibility() == View.VISIBLE) {
@@ -169,7 +177,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
             player = null;
         }
         RecordService.LISTENERS.remove(jobs);
-        for (Runnable r : new Runnable[] {hide, retry, steady, tick, picture}) App.UI.removeCallbacks(r);
+        for (Runnable r : new Runnable[] {hide, retry, steady, tick, picture, check}) App.UI.removeCallbacks(r);
     }
 
     @Override public void onWindowFocusChanged(boolean focus) {
@@ -186,13 +194,20 @@ public final class PlayerActivity extends Activity implements Player.EventListen
     // ---- Playback ----
 
     private void create() {
+        // On a TV these two only do harm: the HDMI link drops for a moment when the picture mode changes, which Android
+        // reports like unplugged headphones, and the video would stay paused at the start.
+        boolean tv = Ui.isTv(this);
         selector = new DefaultTrackSelector(this);
         selector.setParameters(selector.buildUponParameters().setPreferredAudioLanguage(Locale.getDefault().getLanguage()));
         DefaultLoadControl buffer = new DefaultLoadControl.Builder().setBufferDurationsMs(15000, 50000, 1500, 3000).createDefaultLoadControl();
-        player = new SimpleExoPlayer.Builder(this, new Decoders(this))
+        player = new SimpleExoPlayer.Builder(this, new Decoders(this, software))
                 .setTrackSelector(selector).setLoadControl(buffer).build();
-        player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.CONTENT_TYPE_MOVIE).build(), true);
-        player.setHandleAudioBecomingNoisy(true);
+        player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.CONTENT_TYPE_MOVIE).build(), !tv);
+        player.setHandleAudioBecomingNoisy(!tv);
+        player.addAnalyticsListener(new AnalyticsListener() {
+            @Override public void onDecoderInitialized(EventTime t, int type, String name, long ms) { if (type == C.TRACK_TYPE_VIDEO) videoDecoder = name; else audioDecoder = name; }
+            @Override public void onDroppedVideoFrames(EventTime t, int n, long ms) { dropped += n; }
+        });
         player.setVideoSurfaceView(surface);
         player.addListener(this);
         player.addVideoListener(this);
@@ -216,16 +231,89 @@ public final class PlayerActivity extends Activity implements Player.EventListen
         DataSource.Factory data = new DefaultDataSourceFactory(this, null, http);
         Uri uri = Uri.parse(channel.url);
         MediaSource source;
-        if (kind == HLS) source = new HlsMediaSource.Factory(data).createMediaSource(uri);
-        else if (kind == DASH) source = new DashMediaSource.Factory(data).createMediaSource(uri);
+        // Fail fast: the retries of this class explain themselves on screen.
+        DefaultLoadErrorHandlingPolicy policy = new DefaultLoadErrorHandlingPolicy(2);
+        if (kind == HLS) source = new HlsMediaSource.Factory(data).setLoadErrorHandlingPolicy(policy).createMediaSource(uri);
+        else if (kind == DASH) source = new DashMediaSource.Factory(data).setLoadErrorHandlingPolicy(policy).createMediaSource(uri);
         else source = new ProgressiveMediaSource.Factory(data, new DefaultExtractorsFactory()
-                    .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)).createMediaSource(uri);
+                    .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES)).setLoadErrorHandlingPolicy(policy).createMediaSource(uri);
         problem.setVisibility(View.GONE);
         spinner.setVisibility(View.VISIBLE);
         boolean seekTo = resumeAt > 0;
         if (seekTo) player.seekTo(resumeAt);
         player.prepare(source, !seekTo, false);
         resumeAt = 0;
+        pictureShown = false;
+        App.UI.removeCallbacks(check);
+        App.UI.postDelayed(check, 12000);
+    }
+
+    /** Twelve seconds after opening: never leave the person in front of a silent black screen. */
+    private void checkStart() {
+        if (player == null || pictureShown || problem.getVisibility() == View.VISIBLE) return;
+        int state = player.getPlaybackState();
+        boolean video = player.getVideoFormat() != null || videoTracks();
+        if (state == Player.STATE_READY && !video) return; // radio
+        if (state == Player.STATE_READY && !player.getPlayWhenReady()) return; // paused by the person
+        if (state == Player.STATE_READY && !software && !isLocal()) {
+            restartPlayer(true);
+            return;
+        }
+        tell(state == Player.STATE_READY ? "L'appareil n'arrive pas à afficher cette vidéo." : "Le serveur tarde à répondre. L'attente continue…");
+        App.UI.postDelayed(check, 12000);
+    }
+
+    private boolean videoTracks() {
+        MappingTrackSelector.MappedTrackInfo info = selector.getCurrentMappedTrackInfo();
+        return info != null && info.getTypeSupport(C.TRACK_TYPE_VIDEO) != MappingTrackSelector.MappedTrackInfo.RENDERER_SUPPORT_NO_TRACKS;
+    }
+
+    private void restartPlayer(boolean soft) {
+        long at = isLive() ? 0 : player.getCurrentPosition();
+        player.release();
+        software = soft;
+        videoDecoder = audioDecoder = "";
+        int k = kind;
+        boolean t = triedOther;
+        create();
+        kind = k;
+        triedOther = t;
+        resumeAt = at;
+        open();
+    }
+
+    @Override public void onRenderedFirstFrame() {
+        pictureShown = true;
+        App.UI.removeCallbacks(check);
+        if (!infoShown) problem.setVisibility(View.GONE);
+    }
+
+    private void tell(String s) {
+        String hint = RecordService.running() && !isLocal() ? "\nUn enregistrement est en cours : ton abonnement n'autorise peut-être qu'une connexion à la fois." : "";
+        problem.setText(s + hint + "\n\n" + info());
+        problem.setVisibility(View.VISIBLE);
+    }
+
+    /** Technical summary, to photograph and send. Addresses are removed: they contain the login. */
+    private String info() {
+        StringBuilder b = new StringBuilder("Mon IPTV ").append(Updater.installed(this).versionName).append(" · ").append(android.os.Build.MODEL).append(" · API ").append(android.os.Build.VERSION.SDK_INT);
+        b.append("\nType ").append(kind == HLS ? "HLS" : kind == DASH ? "DASH" : "fichier ou TS").append(" · essai ").append(retries + 1).append(software ? " · décodeur logiciel" : "");
+        if (player != null) {
+            int s = player.getPlaybackState();
+            b.append("\nÉtat ").append(s == Player.STATE_IDLE ? "arrêté" : s == Player.STATE_BUFFERING ? "chargement" : s == Player.STATE_READY ? "prêt" : "terminé").append(player.getPlayWhenReady() ? "" : ", en pause")
+                    .append(player.getPlaybackSuppressionReason() == 0 ? "" : ", son réservé par une autre appli").append(" · avance ").append(Math.max(0, player.getBufferedPosition() - player.getCurrentPosition()) / 1000).append(" s");
+            Format v = player.getVideoFormat(), a = player.getAudioFormat();
+            b.append("\nImage ").append(v == null ? "aucune" : v.sampleMimeType + " " + v.width + "x" + v.height).append(" ").append(videoDecoder).append(dropped > 0 ? " · images perdues " + dropped : "");
+            b.append("\nSon ").append(a == null ? "aucun" : codec(a) + " " + a.channelCount + " canaux").append(" ").append(audioDecoder);
+        }
+        if (!lastError.isEmpty()) b.append("\nErreur ").append(lastError);
+        return b.toString();
+    }
+
+    private void toggleInfo() {
+        infoShown = !infoShown;
+        if (infoShown) { problem.setText(info()); problem.setVisibility(View.VISIBLE); } else problem.setVisibility(View.GONE);
+        later();
     }
 
     private void zap(int step) {
@@ -236,7 +324,12 @@ public final class PlayerActivity extends Activity implements Player.EventListen
         App.UI.removeCallbacks(retry);
         App.UI.removeCallbacks(steady);
         App.UI.removeCallbacks(picture);
+        App.UI.removeCallbacks(check);
         pictures = 0;
+        lastError = videoDecoder = audioDecoder = "";
+        dropped = 0;
+        infoShown = false;
+        if (software) { player.release(); software = false; create(); }
         kind = AUTO;
         triedOther = false;
         retries = 0;
@@ -283,7 +376,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
         spinner.setVisibility(state == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE);
         playButton.setImageDrawable(getDrawable(play && state != Player.STATE_ENDED ? R.drawable.ic_pause : R.drawable.ic_play));
         if (state == Player.STATE_READY) {
-            problem.setVisibility(View.GONE);
+            if (!infoShown) problem.setVisibility(View.GONE);
             App.UI.removeCallbacks(steady);
             App.UI.postDelayed(steady, 15000);
             App.UI.removeCallbacks(picture);
@@ -298,7 +391,12 @@ public final class PlayerActivity extends Activity implements Player.EventListen
 
     @Override public void onPlayerError(ExoPlaybackException e) {
         App.UI.removeCallbacks(steady);
+        App.UI.removeCallbacks(check);
         Throwable cause = e.getCause();
+        StringBuilder chain = new StringBuilder();
+        for (Throwable t = cause; t != null && chain.length() < 260; t = t.getCause())
+            chain.append(chain.length() > 0 ? " < " : "").append(t.getClass().getSimpleName()).append(t.getMessage() == null ? "" : ": " + t.getMessage().replaceAll("\\w+://\\S+", "…"));
+        lastError = chain.length() > 320 ? chain.substring(0, 320) : chain.toString();
         for (Throwable t = cause; t != null; t = t.getCause()) if (t instanceof BehindLiveWindowException) { open(); return; }
         boolean wrongKind = e.type == ExoPlaybackException.TYPE_SOURCE
                 && (kind == FILE ? cause instanceof UnrecognizedInputFormatException : cause instanceof ParserException);
@@ -309,6 +407,10 @@ public final class PlayerActivity extends Activity implements Player.EventListen
             return;
         }
         if (!isLive() || player.getCurrentPosition() > 0 && channel.type != Channel.LIVE) resumeAt = player.getCurrentPosition();
+        if (e.type == ExoPlaybackException.TYPE_RENDERER && !software) {
+            restartPlayer(true);
+            return;
+        }
         if (e.type == ExoPlaybackException.TYPE_RENDERER || refused(e)) retries = 3; // trying again would not help
         again(explain(e));
     }
@@ -316,7 +418,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
     private static boolean refused(ExoPlaybackException e) {
         for (Throwable t = e.getCause(); t != null; t = t.getCause()) if (t instanceof HttpDataSource.InvalidResponseCodeException) {
             int c = ((HttpDataSource.InvalidResponseCodeException) t).responseCode;
-            return c >= 400 && c < 500;
+            return c == 401 || c == 404 || c == 410; // other refusals may come from the previous connection, still closing
         }
         return false;
     }
@@ -344,8 +446,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
             App.UI.postDelayed(retry, 1500L * retries);
             return;
         }
-        problem.setText(why == null ? "Le flux s'est arrêté." : why);
-        problem.setVisibility(View.VISIBLE);
+        tell(why == null ? "Le flux s'est arrêté." : why);
         showControls(true);
     }
 
@@ -612,7 +713,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
 
         spinner = new ProgressBar(this);
         root.addView(spinner, new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER));
-        problem = Ui.text(this, "", 17, Color.WHITE, false);
+        problem = Ui.text(this, "", 16, Color.WHITE, false);
         problem.setGravity(Gravity.CENTER);
         problem.setPadding(dp(20), dp(14), dp(20), dp(14));
         problem.setBackground(Ui.shape(0xE618202E, dp(14), 0, 0));
@@ -693,10 +794,11 @@ public final class PlayerActivity extends Activity implements Player.EventListen
             Toast.makeText(this, FITS[fit], Toast.LENGTH_SHORT).show();
             later();
         });
+        ImageView about = Ui.iconButton(this, R.drawable.ic_info, "Informations techniques", v -> toggleInfo());
         int s = dp(52);
         for (View v : new View[] {previousButton, playButton, nextButton, restartButton, recordButton}) row.addView(v, Ui.margin(Ui.lp(s, s, 0), 0, 0, dp(8), 0));
         row.addView(new View(this), Ui.lp(0, 1, 1));
-        for (View v : new View[] {favoriteButton, sound, size}) row.addView(v, Ui.margin(Ui.lp(s, s, 0), dp(8), 0, 0, 0));
+        for (View v : new View[] {favoriteButton, sound, size, about}) row.addView(v, Ui.margin(Ui.lp(s, s, 0), dp(8), 0, 0, 0));
         bottom.addView(row, Ui.lp(-1, -2, 0));
         o.addView(bottom, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         root.addView(o, new FrameLayout.LayoutParams(-1, -1));

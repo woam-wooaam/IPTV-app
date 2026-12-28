@@ -725,10 +725,17 @@ public final class MainActivity extends Activity {
             return;
         }
         m.add("Lire", () -> playNow(i));
+        m.add("Ouvrir avec une autre application", () -> elsewhere(c));
         if (j != null) m.add("Arrêter l'enregistrement", () -> RecordService.stop(j));
         else m.add("Enregistrer", () -> record(this, c));
         m.add(lib.isFavorite(c) ? "Retirer des favoris" : "Ajouter aux favoris", () -> { lib.toggleFavorite(c); refresh(); });
         m.show();
+    }
+
+    private void elsewhere(Channel c) {
+        try {
+            startActivity(Intent.createChooser(new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(c.url), "video/*"), c.name));
+        } catch (ActivityNotFoundException e) { toast("Aucun autre lecteur vidéo sur cet appareil."); }
     }
 
     /** Also used by the player. */

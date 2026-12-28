@@ -11,8 +11,8 @@ bash tools/mkplatform.sh
 aapt package -f -m -J $OUT/gen -F $OUT/app.apk -M app/src/main/AndroidManifest.xml -S app/src/main/res -I $FRAMEWORK \
   --min-sdk-version 24 --target-sdk-version 34 --version-code $VERSION_CODE --version-name $VERSION_NAME -0 arsc -0 png
 find exoplayer app/src/main/java $OUT/gen -name '*.java' ! -name package-info.java > $OUT/sources.txt
-javac -nowarn -encoding UTF-8 -g:source,lines -source 8 -target 8 -bootclasspath build/android-plus.jar -cp build/ann -d $OUT/classes @$OUT/sources.txt 2>&1 | grep -vE '^(warning|Note)|warnings?$' || true
-[ -f $OUT/classes/fr/moniptv/PlayerActivity.class ]
+javac -nowarn -encoding UTF-8 -g:source,lines -source 8 -target 8 -bootclasspath build/android-plus.jar -cp build/ann -d $OUT/classes @$OUT/sources.txt > $OUT/javac.log 2>&1 \
+  || { grep -vE '^(warning|Note|Picked)' $OUT/javac.log; echo "Compilation interrompue."; exit 1; }
 java -cp build/tools:$ASM Delambda $OUT/classes
 dalvik-exchange --dex --min-sdk-version=24 --output=$OUT/dex/classes.dex $OUT/classes
 (cd $OUT/dex && zip -q ../app.apk classes.dex)

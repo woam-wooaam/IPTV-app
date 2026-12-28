@@ -12,8 +12,11 @@ import com.google.android.exoplayer2.audio.MediaCodecAudioRenderer;
 import com.google.android.exoplayer2.drm.DrmSessionManager;
 import com.google.android.exoplayer2.drm.FrameworkMediaCrypto;
 import com.google.android.exoplayer2.ext.ffmpeg.FfmpegAudioRenderer;
+import com.google.android.exoplayer2.mediacodec.MediaCodecInfo;
 import com.google.android.exoplayer2.mediacodec.MediaCodecSelector;
+import com.google.android.exoplayer2.mediacodec.MediaCodecUtil;
 import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Sound that does not depend on the device: Dolby, DTS and MPEG go through the bundled FFmpeg
@@ -21,8 +24,18 @@ import java.util.ArrayList;
  * TV, because many TVs and boxes announce formats that they then play as silence.
  */
 final class Decoders extends DefaultRenderersFactory {
-    Decoders(Context c) {
+    /** software: Android's own video decoders before the hardware ones. */
+    Decoders(Context c, boolean software) {
         super(c);
+        if (software) setMediaCodecSelector(new MediaCodecSelector() {
+            @Override public List<MediaCodecInfo> getDecoderInfos(String mime, boolean secure, boolean tunneling) throws MediaCodecUtil.DecoderQueryException {
+                List<MediaCodecInfo> first = new ArrayList<>(), rest = new ArrayList<>();
+                for (MediaCodecInfo i : DEFAULT.getDecoderInfos(mime, secure, tunneling)) (i.name.startsWith("OMX.google.") || i.name.startsWith("c2.android.") ? first : rest).add(i);
+                first.addAll(rest);
+                return first;
+            }
+            @Override public MediaCodecInfo getPassthroughDecoderInfo() throws MediaCodecUtil.DecoderQueryException { return DEFAULT.getPassthroughDecoderInfo(); }
+        });
         setEnableDecoderFallback(true);
     }
 
