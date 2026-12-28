@@ -1,4 +1,1 @@
-- Partager un enregistrement vers une autre application, en MP4
-- Récupérer les enregistrements depuis un téléphone ou un PC, par Wi-Fi, avec un QR code
-- Clé USB, disque ou carte SD : choix plus fiable, et déplacement des enregistrements existants
-- Conversion MP4 sans perte, y compris quand le son est séparé de l'image
+- Recherche de mise à jour possible à tout moment, sans attendre une minute

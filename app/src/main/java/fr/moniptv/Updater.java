@@ -41,8 +41,8 @@ import org.json.JSONObject;
  */
 public final class Updater extends BroadcastReceiver {
     private static final String REPOSITORY = "woam-wooaam/IPTV-app";
-    /** GitHub allows 60 requests an hour for each internet address. */
-    private static final long MINUTE = 60_000, QUIET = 6 * 3600_000L;
+    /** Between two automatic checks. The button always asks: GitHub allows 60 requests an hour for each internet address. */
+    private static final long QUIET = 6 * 3600_000L;
     private static final long MAX_APK = 200_000_000;
 
     private static final class Release { int code; String version, notes, url; long size; }
@@ -67,10 +67,7 @@ public final class Updater extends BroadcastReceiver {
     static void check(Activity a, boolean asked) {
         SharedPreferences prefs = App.me.library.prefs();
         long since = System.currentTimeMillis() - prefs.getLong("updateCheck", 0);
-        if (since >= 0 && since < (asked ? MINUTE : QUIET)) {
-            if (asked) toast(a, "Vérification déjà faite il y a moins d'une minute.");
-            return;
-        }
+        if (!asked && since >= 0 && since < QUIET) return;
         prefs.edit().putLong("updateCheck", System.currentTimeMillis()).apply();
         App.IO.execute(() -> {
             Release r = null;
