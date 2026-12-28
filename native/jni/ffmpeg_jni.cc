@@ -15,6 +15,7 @@
  */
 #include <jni.h>
 #include <stdlib.h>
+#include <string.h>
 #include <android/log.h>
 
 extern "C" {
@@ -66,6 +67,17 @@ static const AVSampleFormat OUTPUT_FORMAT_PCM_FLOAT = AV_SAMPLE_FMT_FLT;
 // Error codes matching FfmpegDecoder.java.
 static const int DECODER_ERROR_INVALID_DATA = -1;
 static const int DECODER_ERROR_OTHER = -2;
+
+/**
+ * Mon IPTV: what the player was promised (out*) and what the converter was made for (in*). The sound
+ * of a real stream can change on the way, for instance from 5.1 to stereo: the converter then has to
+ * be made again, while the output stays the same. The original code crashed there.
+ */
+struct Conversion {
+  SwrContext *swr;
+  int64_t inLayout, outLayout;
+  int inRate, inFormat, outRate, outChannels;
+};
 
 /**
  * Returns the AVCodec with the specified name, or NULL if it is not available.
@@ -146,12 +158,22 @@ DECODER_FUNC(jint, ffmpegDecode, jlong context, jobject inputData,
   }
   uint8_t *inputBuffer = (uint8_t *) env->GetDirectBufferAddress(inputData);
   uint8_t *outputBuffer = (uint8_t *) env->GetDirectBufferAddress(outputData);
+  if (!inputBuffer || !outputBuffer) {
+    LOGE("Buffers must be direct.");
+    return -1;
+  }
+  // FFmpeg reads a little past the end of a packet: it needs a copy with room after it.
+  uint8_t *padded = (uint8_t *) av_mallocz(inputSize + AV_INPUT_BUFFER_PADDING_SIZE);
+  if (!padded) return -1;
+  memcpy(padded, inputBuffer, inputSize);
   AVPacket packet;
   av_init_packet(&packet);
-  packet.data = inputBuffer;
+  packet.data = padded;
   packet.size = inputSize;
-  return decodePacket((AVCodecContext *) context, &packet, outputBuffer,
-                      outputSize);
+  int decoded = decodePacket((AVCodecContext *) context, &packet, outputBuffer,
+                             outputSize);
+  av_free(padded);
+  return decoded;
 }
 
 DECODER_FUNC(jint, ffmpegGetChannelCount, jlong context) {
@@ -159,7 +181,8 @@ DECODER_FUNC(jint, ffmpegGetChannelCount, jlong context) {
     LOGE("Context must be non-NULL.");
     return -1;
   }
-  return ((AVCodecContext *) context)->channels;
+  Conversion *c = (Conversion *) ((AVCodecContext *) context)->opaque;
+  return c && c->outChannels ? c->outChannels : ((AVCodecContext *) context)->channels;
 }
 
 DECODER_FUNC(jint, ffmpegGetSampleRate, jlong context) {
@@ -167,7 +190,8 @@ DECODER_FUNC(jint, ffmpegGetSampleRate, jlong context) {
     LOGE("Context must be non-NULL.");
     return -1;
   }
-  return ((AVCodecContext *) context)->sample_rate;
+  Conversion *c = (Conversion *) ((AVCodecContext *) context)->opaque;
+  return c && c->outRate ? c->outRate : ((AVCodecContext *) context)->sample_rate;
 }
 
 DECODER_FUNC(jlong, ffmpegReset, jlong jContext, jbyteArray extraData) {
@@ -181,6 +205,9 @@ DECODER_FUNC(jlong, ffmpegReset, jlong jContext, jbyteArray extraData) {
   if (codecId == AV_CODEC_ID_TRUEHD) {
     // Release and recreate the context if the codec is TrueHD.
     // TODO: Figure out why flushing doesn't work for this codec.
+    // The output format stays as announced to the player.
+    Conversion *kept = (Conversion *) context->opaque;
+    context->opaque = NULL;
     releaseContext(context);
     AVCodec *codec = avcodec_find_decoder(codecId);
     if (!codec) {
@@ -189,9 +216,12 @@ DECODER_FUNC(jlong, ffmpegReset, jlong jContext, jbyteArray extraData) {
     }
     jboolean outputFloat =
         (jboolean)(context->request_sample_fmt == OUTPUT_FORMAT_PCM_FLOAT);
-    return (jlong)createContext(env, codec, extraData, outputFloat,
-                                /* rawSampleRate= */ -1,
-                                /* rawChannelCount= */ -1);
+    context = createContext(env, codec, extraData, outputFloat,
+                            /* rawSampleRate= */ -1,
+                            /* rawChannelCount= */ -1);
+    if (kept) swr_free(&kept->swr);
+    if (context) context->opaque = kept; else av_free(kept);
+    return (jlong) context;
   }
 
   avcodec_flush_buffers(context);
@@ -282,59 +312,52 @@ int decodePacket(AVCodecContext *context, AVPacket *packet,
     }
 
     // Resample output.
-    AVSampleFormat sampleFormat = context->sample_fmt;
-    int channelCount = context->channels;
-    int channelLayout = context->channel_layout;
-    int sampleRate = context->sample_rate;
-    int sampleCount = frame->nb_samples;
-    int dataSize = av_samples_get_buffer_size(NULL, channelCount, sampleCount,
-                                              sampleFormat, 1);
-    SwrContext *resampleContext;
-    if (context->opaque) {
-      resampleContext = (SwrContext *)context->opaque;
-    } else {
-      resampleContext = swr_alloc();
-      av_opt_set_int(resampleContext, "in_channel_layout",  channelLayout, 0);
-      av_opt_set_int(resampleContext, "out_channel_layout", channelLayout, 0);
-      av_opt_set_int(resampleContext, "in_sample_rate", sampleRate, 0);
-      av_opt_set_int(resampleContext, "out_sample_rate", sampleRate, 0);
-      av_opt_set_int(resampleContext, "in_sample_fmt", sampleFormat, 0);
-      // The output format is always the requested format.
-      av_opt_set_int(resampleContext, "out_sample_fmt",
-          context->request_sample_fmt, 0);
-      result = swr_init(resampleContext);
+    Conversion *c = (Conversion *) context->opaque;
+    if (!c) {
+      c = (Conversion *) av_mallocz(sizeof(Conversion));
+      if (!c) { av_frame_free(&frame); return -1; }
+      context->opaque = c;
+    }
+    int channels = frame->channels;
+    int64_t layout = frame->channel_layout;
+    if (channels <= 0 || frame->sample_rate <= 0) { av_frame_free(&frame); continue; }
+    if (av_get_channel_layout_nb_channels(layout) != channels) layout = av_get_default_channel_layout(channels);
+    if (!layout) { av_frame_free(&frame); return -1; }
+    if (!c->outChannels) {
+      c->outChannels = channels;
+      c->outLayout = layout;
+      c->outRate = frame->sample_rate;
+    }
+    if (!c->swr || c->inLayout != layout || c->inRate != frame->sample_rate || c->inFormat != frame->format) {
+      swr_free(&c->swr);
+      c->swr = swr_alloc_set_opts(NULL, c->outLayout, context->request_sample_fmt, c->outRate,
+                                  layout, (AVSampleFormat) frame->format, frame->sample_rate, 0, NULL);
+      result = c->swr ? swr_init(c->swr) : AVERROR(ENOMEM);
       if (result < 0) {
         logError("swr_init", result);
+        swr_free(&c->swr);
         av_frame_free(&frame);
         return -1;
       }
-      context->opaque = resampleContext;
+      c->inLayout = layout;
+      c->inRate = frame->sample_rate;
+      c->inFormat = frame->format;
     }
-    int inSampleSize = av_get_bytes_per_sample(sampleFormat);
-    int outSampleSize = av_get_bytes_per_sample(context->request_sample_fmt);
-    int outSamples = swr_get_out_samples(resampleContext, sampleCount);
-    int bufferOutSize = outSampleSize * channelCount * outSamples;
-    if (outSize + bufferOutSize > outputSize) {
-      LOGE("Output buffer size (%d) too small for output data (%d).",
-           outputSize, outSize + bufferOutSize);
+    int outSampleSize = av_get_bytes_per_sample(context->request_sample_fmt) * c->outChannels;
+    int outSamples = swr_get_out_samples(c->swr, frame->nb_samples);
+    if (outSamples < 0 || outSamples > (outputSize - outSize) / outSampleSize) {
+      LOGE("Output buffer size (%d) too small for output data (%d samples).", outputSize, outSamples);
       av_frame_free(&frame);
       return -1;
     }
-    result = swr_convert(resampleContext, &outputBuffer, bufferOutSize,
-                         (const uint8_t **)frame->data, frame->nb_samples);
+    result = swr_convert(c->swr, &outputBuffer, outSamples, (const uint8_t **) frame->extended_data, frame->nb_samples);
     av_frame_free(&frame);
     if (result < 0) {
       logError("swr_convert", result);
       return result;
     }
-    int available = swr_get_out_samples(resampleContext, 0);
-    if (available != 0) {
-      LOGE("Expected no samples remaining after resampling, but found %d.",
-           available);
-      return -1;
-    }
-    outputBuffer += bufferOutSize;
-    outSize += bufferOutSize;
+    outputBuffer += result * outSampleSize;
+    outSize += result * outSampleSize;
   }
   return outSize;
 }
@@ -350,9 +373,10 @@ void releaseContext(AVCodecContext *context) {
   if (!context) {
     return;
   }
-  SwrContext *swrContext;
-  if ((swrContext = (SwrContext *)context->opaque)) {
-    swr_free(&swrContext);
+  Conversion *c = (Conversion *) context->opaque;
+  if (c) {
+    swr_free(&c->swr);
+    av_free(c);
     context->opaque = NULL;
   }
   avcodec_free_context(&context);

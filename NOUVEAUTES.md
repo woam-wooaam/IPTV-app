@@ -1,2 +1,2 @@
-- Fiches de séries : beaucoup moins de mémoire utilisée avec les grosses offres, ouverture plus rapide des longues saisons
-- Si l'application se ferme toute seule, la raison s'affiche au retour, même sans message d'erreur
+- Correction d'un plantage du lecteur quand le son change de format en cours de vidéo (5.1 vers stéréo)
+- Après un plantage du lecteur, mode de secours automatique et rapport plus précis

@@ -4,7 +4,7 @@
 # Packages: clang lld llvm make libclang-rt-18-dev libgcc-13-dev-armel-cross openjdk-21-jdk-headless
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); FF=$(cd "$1" && pwd); BIONIC=$(cd "$2" && pwd)
-WORK=${WORK:-$HERE/../build/native4}; mkdir -p $WORK; WORK=$(cd $WORK && pwd)
+WORK=${WORK:-$HERE/../build/native5}; mkdir -p $WORK; WORK=$(cd $WORK && pwd)
 JDK=$(dirname $(dirname $(readlink -f $(which javac))))
 mkdir -p $WORK/inc/android; cp $JDK/include/jni.h $JDK/include/linux/jni_md.h $WORK/inc/
 cat > $WORK/inc/android/log.h <<'H'
@@ -18,7 +18,7 @@ H
 declare -A A2=([arm64-v8a]=arm64 [armeabi-v7a]=arm [x86_64]=x86_64 [x86]=x86)
 abi() { # abi triple uapi configure-arch cpu cflags builtins
   local A=$1 T=$2 U=$3 ARCH=$4 CPU=$5 CF=$6 RT=$7 B=$WORK/$1; mkdir -p $B/stub $HERE/../app/src/main/lib/$A
-  local C="--target=$T -fPIC -O2 $CF -nostdlibinc -D__ANDROID_API__=24 -D_FORTIFY_SOURCE=0 -Wno-everything -isystem $BIONIC/libc/include -isystem $BIONIC/libc/kernel/uapi -isystem $BIONIC/libc/kernel/android/uapi -isystem $BIONIC/libc/kernel/uapi/asm-$U"
+  local C="--target=$T -fPIC -O2 -fno-omit-frame-pointer $CF -nostdlibinc -D__ANDROID_API__=24 -D_FORTIFY_SOURCE=0 -Wno-everything -isystem $BIONIC/libc/include -isystem $BIONIC/libc/kernel/uapi -isystem $BIONIC/libc/kernel/android/uapi -isystem $BIONIC/libc/kernel/uapi/asm-$U"
   # Libraries with the names Android 7 really exports: a missing function fails the build, not the app.
   python3 $HERE/stubs.py $BIONIC/libc/libc.map.txt ${A2[$A]} > $B/stub/c.c; python3 $HERE/stubs.py $BIONIC/libm/libm.map.txt ${A2[$A]} > $B/stub/m.c
   echo 'void __android_log_print(void){}' > $B/stub/log.c
@@ -34,8 +34,9 @@ abi() { # abi triple uapi configure-arch cpu cflags builtins
    make -j$(nproc) > make.log 2>&1 || { grep -m5 -B2 -A5 error: make.log; exit 1; }
    clang++ $C -I$WORK/inc -I. -I$FF -std=c++11 -fno-exceptions -fno-rtti -c $HERE/jni/ffmpeg_jni.cc -o jni.o
    clang $C -I$WORK/inc -I. -I$FF -c $HERE/jni/remux.c -o remux.o
+   clang $C -fno-omit-frame-pointer -I$WORK/inc -c $HERE/jni/guard.c -o guard.o
    clang --target=$T $CF -nostdlib -shared -fuse-ld=lld -Wl,-soname,libffmpeg.so -Wl,-Bsymbolic -Wl,--gc-sections -Wl,-z,max-page-size=16384 -Wl,-z,noexecstack -Wl,--hash-style=both -Wl,--exclude-libs,ALL -Wl,-s \
-     -L stub -o libffmpeg.so jni.o remux.o -Wl,--start-group libavformat/libavformat.a libavcodec/libavcodec.a libswresample/libswresample.a libavutil/libavutil.a -Wl,--end-group $RT -Wl,--no-as-needed -lc -lm -llog -Wl,-z,defs)
+     -L stub -o libffmpeg.so jni.o remux.o guard.o -Wl,--start-group libavformat/libavformat.a libavcodec/libavcodec.a libswresample/libswresample.a libavutil/libavutil.a -Wl,--end-group $RT -Wl,--no-as-needed -lc -lm -llog -Wl,-z,defs)
   cp $B/libffmpeg.so $HERE/../app/src/main/lib/$A/libffmpeg.so
   echo "$A $(stat -c %s $B/libffmpeg.so) octets"
 }

@@ -20,7 +20,11 @@ int main(int n, char **a) {
   void (*rel)(JNIEnv *, jobject, jlong) = dlsym(h, P "ffmpegRelease");
   jlong c = init(&e, 0, (jstring) a[2], 0, 0, -1, -1); if (!c) { puts("init failed"); return 1; }
   FILE *f = fopen(a[3], "rb"), *o = fopen(a[4], "wb"); unsigned s; int packets = 0, bad = 0; long total = 0; static char out[1 << 20];
-  while (fread(&s, 4, 1, f) == 1) { char *b = calloc(1, s + 64); if (fread(b, 1, s, f) != s) break; int r = dec(&e, 0, c, (jobject) b, s, (jobject) out, sizeof out); if (r < 0) bad++; else { fwrite(out, 1, r, o); total += r; } packets++; free(b); }
+  jlong (*reset)(JNIEnv *, jobject, jlong, jbyteArray) = dlsym(h, P "ffmpegReset"); int every = n > 5 ? atoi(a[5]) : 0; unsigned noise = n > 6 ? atoi(a[6]) : 0;
+  int size = n > 7 ? atoi(a[7]) : 65536;
+  while (fread(&s, 4, 1, f) == 1) {
+    if (every && packets && packets % every == 0) c = reset(&e, 0, c, 0); char *b = malloc(s); if (fread(b, 1, s, f) != s) break;
+    if (noise && rand() % 4 == 0) for (unsigned i = 0; i < noise; i++) b[rand() % s] = rand(); if (noise && rand() % 9 == 0) s = rand() % s; int r = dec(&e, 0, c, (jobject) b, s, (jobject) out, size); if (r < 0) bad++; else { fwrite(out, 1, r, o); total += r; } packets++; free(b); }
   printf("%s: %d ch %d Hz, %d packets, %d errors, %ld bytes\n", a[2], ch(&e, 0, c), sr(&e, 0, c), packets, bad, total);
   rel(&e, 0, c); fclose(o); return 0;
 }

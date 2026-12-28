@@ -69,7 +69,7 @@ Recompiler les décodeurs audio n'est utile que pour les changer : `bash native/
 
 ## Licences des composants
 
-- ExoPlayer 2.11.8, Google : Apache 2.0 (`exoplayer/LICENSE`)
+- ExoPlayer 2.11.8, Google : Apache 2.0 (`exoplayer/LICENSE`) ; `native/jni/ffmpeg_jni.cc` en vient aussi, modifié pour supporter les changements de format du son en cours de lecture
 - FFmpeg 4.2, non modifié, commit [84357c09ef](https://github.com/FFmpeg/FFmpeg/tree/84357c09eff91397a9429fe0a29c105d1a278557) : LGPL 2.1 (`native/COPYING.LGPLv2.1`) ; compilé avec les en-têtes bionic 731631f300
 - Fiches : TMDB (This product uses the TMDB API but is not endorsed or certified by TMDB) et Wikipédia (CC BY-SA)
 - Logos : base [iptv-org/database](https://github.com/iptv-org/database), CC0, téléchargée par l'application

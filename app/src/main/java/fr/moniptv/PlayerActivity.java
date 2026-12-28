@@ -301,7 +301,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
     /** Technical summary, to photograph and send. Addresses are removed: they contain the login. */
     private String info() {
         StringBuilder b = new StringBuilder("Mon IPTV ").append(Updater.installed(this).versionName).append(" · ").append(android.os.Build.MODEL).append(" · API ").append(android.os.Build.VERSION.SDK_INT);
-        b.append("\nType ").append(kind == HLS ? "HLS" : kind == DASH ? "DASH" : "fichier ou TS").append(" · essai ").append(retries + 1).append(software ? " · décodeur logiciel" : "");
+        b.append("\nType ").append(kind == HLS ? "HLS" : kind == DASH ? "DASH" : "fichier ou TS").append(" · essai ").append(retries + 1).append(software ? " · décodeur logiciel" : "").append(NativeGuard.avoided(NativeGuard.SOUND) ? " · son de secours" : "");
         if (player != null) {
             int s = player.getPlaybackState();
             b.append("\nÉtat ").append(s == Player.STATE_IDLE ? "arrêté" : s == Player.STATE_BUFFERING ? "chargement" : s == Player.STATE_READY ? "prêt" : "terminé").append(player.getPlayWhenReady() ? "" : ", en pause")
@@ -494,7 +494,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
     /** Keeps a picture of the video as thumbnail when the content has none. */
     private void takePicture() {
         File f = Images.wanted(channel);
-        if (f == null || player == null || ratio <= 0 || pictures >= 10 || !surface.getHolder().getSurface().isValid()) return;
+        if (f == null || NativeGuard.avoided(NativeGuard.PICTURE) || player == null || ratio <= 0 || pictures >= 10 || !surface.getHolder().getSurface().isValid()) return;
         if (!player.isPlaying()) { App.UI.postDelayed(picture, 6000); return; }
         pictures++;
         Channel shown = channel;

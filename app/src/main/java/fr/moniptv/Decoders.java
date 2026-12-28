@@ -42,6 +42,10 @@ final class Decoders extends DefaultRenderersFactory {
     @Override protected void buildAudioRenderers(Context context, int extensionRendererMode, MediaCodecSelector selector,
             DrmSessionManager<FrameworkMediaCrypto> drm, boolean playClearSamplesWithoutKeys, boolean enableDecoderFallback,
             AudioProcessor[] processors, Handler handler, AudioRendererEventListener listener, ArrayList<Renderer> out) {
+        if (NativeGuard.avoided(NativeGuard.SOUND)) {
+            super.buildAudioRenderers(context, EXTENSION_RENDERER_MODE_OFF, selector, drm, playClearSamplesWithoutKeys, enableDecoderFallback, processors, handler, listener, out);
+            return;
+        }
         out.add(new FfmpegAudioRenderer(handler, listener, processors));
         out.add(new MediaCodecAudioRenderer(context, selector, drm, playClearSamplesWithoutKeys, enableDecoderFallback, handler, listener,
                 new DefaultAudioSink((AudioCapabilities) null, processors)));

@@ -49,6 +49,7 @@ public final class App extends Application {
         watchScreens();
         library = new Library(this);
         com.google.android.exoplayer2.ext.ffmpeg.FfmpegLibrary.setLibraries("ffmpeg");
+        NativeGuard.start();
     }
 
     /** Small file apart: what is on screen, written at once so that it survives a sudden end. */
@@ -77,11 +78,12 @@ public final class App extends Application {
 
     /** Null when the last run ended normally. Covers ends that Java does not see: native errors, lack of memory, freezes. */
     private String suddenEnd() {
-        String doing = state().getString("doing", "");
+        String doing = state().getString("doing", ""), report = NativeGuard.take();
         int version = state().getInt("version", 0);
         state().edit().remove("doing").commit();
         if (doing.isEmpty() || version != Updater.installed(this).versionCode) return null; // an update also stops the app
         String why = "raison inconnue";
+        boolean crashed = !report.isEmpty();
         if (Build.VERSION.SDK_INT >= 30) {
             List<ApplicationExitInfo> l = ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getHistoricalProcessExitReasons(null, 0, 1);
             if (l.isEmpty()) return null;
@@ -89,9 +91,14 @@ public final class App extends Application {
             String[] names = {"inconnue", "fin volontaire", "arrêtée par le système", "mémoire insuffisante", "erreur Java", "erreur native", "application figée", "échec au démarrage", "autorisation modifiée", "trop de ressources utilisées", "arrêtée par l'utilisateur"};
             int r = i.getReason();
             if (r == 1 || r == 8 || r == 10 || r == 11) return null;
+            crashed |= r == 5;
             why = (r < names.length ? names[r] : "code " + r) + (i.getDescription() == null ? "" : " (" + i.getDescription() + ")") + ", " + i.getPss() / 1000 + " Mo utilisés";
         }
-        return "Mon IPTV " + Updater.installed(this).versionName + ", " + Build.MODEL + ", API " + Build.VERSION.SDK_INT + "\nÉcran : " + doing + "\nRaison : " + why;
+        if (crashed && doing.equals("PlayerActivity")) {
+            NativeGuard.avoid(report);
+            report += "\n\nMode de secours activé pour le lecteur : réessaie la vidéo.";
+        }
+        return "Mon IPTV " + Updater.installed(this).versionName + ", " + Build.MODEL + ", API " + Build.VERSION.SDK_INT + "\nÉcran : " + doing + "\nRaison : " + why + (report.isEmpty() ? "" : "\n" + report.trim());
     }
 
     @Override public void onTrimMemory(int level) {
