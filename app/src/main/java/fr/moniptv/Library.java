@@ -292,9 +292,19 @@ public final class Library {
                 shows = series;
                 changed();
                 findLogos(false);
+                classify(false);
             });
         });
     }
+
+    /** Year, kind and language of films and series: see Sorter. again: also asks the provider once more. */
+    public void classify(boolean again) {
+        Playlist p = active();
+        if (p != null && !channels.isEmpty() && !gathering) Sorter.start(channels, shows, p.id, file(p), again);
+    }
+
+    /** New years, kinds or languages are known. */
+    void classified() { changed(); }
 
     private static final String DATABASE = "https://raw.githubusercontent.com/iptv-org/database/master/data/";
 

@@ -33,6 +33,8 @@ import android.widget.Toast;
 import fr.moniptv.core.Access;
 import fr.moniptv.core.Channel;
 import fr.moniptv.core.Countries;
+import fr.moniptv.core.French;
+import fr.moniptv.core.Genres;
 import fr.moniptv.core.History;
 import fr.moniptv.core.Shows;
 import fr.moniptv.core.Shrink;
@@ -72,6 +74,10 @@ public final class MainActivity extends Activity {
     private List<Recording> recordings = new ArrayList<>();
 
     private final TextView[] tabs = new TextView[SECTIONS.length];
+    private TextView genreButton, yearButton, languageButton, sortButton;
+    private View more;
+    /** Filters of films and series. Empty for everything. genre: number of Genres.NAMES; years: "2024" or "2010-" for ten years; language: see LANGUAGES. */
+    private String genre = "", years = "", language = "", sort = "";
     private TextView countryButton, groupButton, playlistButton, counter, messageText, messageButton;
     private LinearLayout filters, message;
     private LinearLayout recordingBar;
@@ -102,6 +108,10 @@ public final class MainActivity extends Activity {
         country = lib.prefs().getString("country", "");
         section = Math.max(0, Math.min(SECTIONS.length - 1, lib.prefs().getInt("section", LIVE)));
         group = lib.prefs().getString("group", "");
+        genre = lib.prefs().getString("genre", "");
+        years = lib.prefs().getString("years", "");
+        language = lib.prefs().getString("language", "");
+        sort = lib.prefs().getString("sort", "");
         if (b != null) {
             section = b.getInt("section");
             group = b.getString("group", "");
@@ -221,6 +231,20 @@ public final class MainActivity extends Activity {
         filters.addView(countryButton, Ui.lp(0, -2, 1));
         filters.addView(groupButton, Ui.margin(Ui.lp(0, -2, 1), gap, 0, 0, 0));
 
+        genreButton = Ui.button(this, "", 0, v -> chooseGenre());
+        yearButton = Ui.button(this, "", 0, v -> chooseYear());
+        languageButton = Ui.button(this, "", 0, v -> chooseLanguage());
+        sortButton = Ui.button(this, "", 0, v -> chooseSort());
+        LinearLayout line = Ui.box(this, false);
+        for (TextView b : new TextView[] {genreButton, yearButton, languageButton, sortButton}) {
+            b.setCompoundDrawablePadding(dp(6));
+            line.addView(b, Ui.margin(Ui.lp(-2, -2, 0), 0, 0, gap, 0));
+        }
+        HorizontalScrollView lines = new HorizontalScrollView(this);
+        lines.setHorizontalScrollBarEnabled(false);
+        lines.addView(line);
+        more = lines;
+
         recordingBar = Ui.box(this, true);
         LinearLayout pair = Ui.box(this, false);
         pair.addView(Ui.button(this, "Récupérer par Wi-Fi", R.drawable.ic_wifi, v -> wifi()), Ui.lp(0, -2, 1));
@@ -254,6 +278,7 @@ public final class MainActivity extends Activity {
             bar.addView(recordingBar, Ui.lp(0, -2, 2));
             bar.addView(search, Ui.margin(Ui.lp(0, -2, 1), gap, 0, 0, 0));
             main.addView(bar, Ui.lp(-1, -2, 0));
+            main.addView(more, Ui.margin(Ui.lp(-1, -2, 0), 0, gap, 0, 0));
             main.addView(counter, Ui.margin(Ui.lp(-1, -2, 0), dp(4), dp(10), 0, dp(6)));
             main.addView(content, Ui.lp(-1, 0, 1));
             root.addView(main, Ui.lp(0, -1, 1));
@@ -272,6 +297,7 @@ public final class MainActivity extends Activity {
             hs.addView(row);
             root.addView(hs, Ui.margin(Ui.lp(-1, -2, 0), 0, dp(10), 0, 0));
             root.addView(filters, Ui.margin(Ui.lp(-1, -2, 0), 0, gap, 0, 0));
+            root.addView(more, Ui.margin(Ui.lp(-1, -2, 0), 0, gap, 0, 0));
             root.addView(recordingBar, Ui.margin(Ui.lp(-1, -2, 0), 0, gap, 0, 0));
             root.addView(search, Ui.margin(Ui.lp(-1, -2, 0), 0, gap, 0, 0));
             root.addView(counter, Ui.margin(Ui.lp(-1, -2, 0), dp(4), dp(8), 0, dp(4)));
@@ -311,7 +337,7 @@ public final class MainActivity extends Activity {
     /** A copy of the current choices, usable on another thread. */
     private final class Filter {
         final int section;
-        final String country, group;
+        final String country, group, genre = MainActivity.this.genre, years = MainActivity.this.years, language = MainActivity.this.language;
         final List<Channel> channels = lib.channels, shows = lib.shows;
         final Set<String> favorites = lib.favorites();
 
@@ -352,6 +378,13 @@ public final class MainActivity extends Activity {
         /** The filters are remembered: they must not hide favourites that were chosen by hand. */
         boolean own() { return section == RESUME || section == FAVORITES; }
         boolean inCountry(Channel c) { return own() || country.isEmpty() || (country.equals(NONE) ? c.countries.length == 0 : c.inCountry(country)); }
+        private boolean sorted() { return section == MOVIES || section == SERIES; }
+        boolean inGenre(Channel c) { return !sorted() || genre.isEmpty() || (genre.equals(NONE) ? c.genres == 0 : (c.genres & 1 << Integer.parseInt(genre)) != 0); }
+        boolean inYears(Channel c) { return !sorted() || years.isEmpty() || (years.equals(NONE) ? c.year == 0 : years.endsWith("-") ? c.year / 10 == Integer.parseInt(years.substring(0, 4)) / 10 : c.year == Integer.parseInt(years)); }
+        boolean inLanguage(Channel c) {
+            if (!sorted() || language.isEmpty()) return true;
+            return language.equals("fr") ? c.french >= French.LIKELY : language.equals("sure") ? c.french == French.YES : language.equals("sub") ? c.french == French.SUBTITLED : language.equals("other") ? c.french == French.OTHER : c.french == French.UNKNOWN;
+        }
         boolean inGroup(Channel c) { return own() || group.isEmpty() || (group.equals(NONE) ? c.groups.length == 0 : c.inGroup(group)); }
     }
 
@@ -368,6 +401,11 @@ public final class MainActivity extends Activity {
         lib.prefs().edit().putInt("section", section).putString("group", group).apply(); // for the next start
         filters.setVisibility(section == RECORDINGS || section == RESUME || section == FAVORITES ? View.GONE : View.VISIBLE);
         recordingBar.setVisibility(section == RECORDINGS ? View.VISIBLE : View.GONE);
+        more.setVisibility(section == MOVIES || section == SERIES ? View.VISIBLE : View.GONE);
+        label(genreButton, genre, "Tous les genres", genre.equals(NONE) ? "Genre inconnu" : genre.isEmpty() ? "" : Genres.NAMES[Integer.parseInt(genre)]);
+        label(yearButton, years, "Toutes les années", yearLabel(years));
+        label(languageButton, language, "Toutes les langues", languageLabel(language));
+        label(sortButton, sort, "Ordre de la liste", sortLabel(sort));
         countryButton.setText(country.isEmpty() ? "Tous les pays" : country.equals(NONE) ? "Sans pays" : Countries.flag(country) + "  " + Countries.label(country));
         countryButton.setTextColor(country.isEmpty() ? Ui.TEXT : Ui.ACCENT);
         groupButton.setText(group.isEmpty() ? "Toutes catégories" : group.equals(NONE) ? "Sans catégorie" : group);
@@ -378,7 +416,7 @@ public final class MainActivity extends Activity {
             return;
         }
 
-        String wanted = lib.version + "\n" + lib.history.version() + "\n" + section + "\n" + country + "\n" + group + "\n" + query;
+        String wanted = lib.version + "\n" + lib.history.version() + "\n" + section + "\n" + country + "\n" + group + "\n" + query + "\n" + genre + "\n" + years + "\n" + language + "\n" + sort;
         if (wanted.equals(shownFor)) {
             adapter.notifyDataSetChanged();
             describe();
@@ -386,11 +424,12 @@ public final class MainActivity extends Activity {
         }
         int number = ++filterNumber;
         Filter f = new Filter(section, country, group);
-        String q = Text.fold(query);
+        String q = Text.fold(query), order = section == MOVIES || section == SERIES ? sort : "";
         App.FILTER.execute(() -> {
             if (number != filterNumber) return; // a newer request is waiting
             List<Channel> l = new ArrayList<>();
-            for (Channel c : f.items()) if (f.inCountry(c) && f.inGroup(c) && (q.isEmpty() || c.searchKey().contains(q))) l.add(c);
+            for (Channel c : f.items()) if (f.inCountry(c) && f.inGroup(c) && f.inGenre(c) && f.inYears(c) && f.inLanguage(c) && (q.isEmpty() || c.searchKey().contains(q))) l.add(c);
+            order(l, order);
             boolean gone = l.isEmpty() && !f.group.isEmpty() && !f.channels.isEmpty() && !(f.section == SERIES && f.shows.isEmpty());
             if (gone) for (Channel c : f.items()) if (f.inGroup(c)) { gone = false; break; }
             boolean forgotten = gone;
@@ -430,7 +469,7 @@ public final class MainActivity extends Activity {
             say(!query.isEmpty() ? "Aucun favori avec ce nom." : n == 0 ? "Aucun favori. Appuie longtemps sur une chaîne pour l'ajouter, ou utilise l'étoile sur la page d'un film ou d'une série."
                     : (n > 1 ? "Tes " + n + " favoris ne sont pas" : "Ton favori n'est pas") + " dans cette liste. Change de liste avec le bouton « " + p.name + " ».", null, null, false);
         }
-        else if (!country.isEmpty() || !group.isEmpty() || !query.isEmpty()) say("Aucun contenu avec ces filtres.", "Effacer les filtres", this::clearFilters, false);
+        else if (!country.isEmpty() || !group.isEmpty() || !query.isEmpty() || (section == MOVIES || section == SERIES) && !(genre + years + language).isEmpty()) say("Aucun contenu avec ces filtres.", "Effacer les filtres", this::clearFilters, false);
         else say("Cette liste ne contient rien dans « " + SECTIONS[section] + " ».", null, null, false);
     }
 
@@ -446,6 +485,8 @@ public final class MainActivity extends Activity {
 
     private void clearFilters() {
         group = "";
+        for (String k : new String[] {"genre", "years", "language"}) lib.prefs().edit().remove(k).apply();
+        genre = years = language = "";
         query = "";
         setCountry("");
         build();
@@ -547,6 +588,123 @@ public final class MainActivity extends Activity {
         });
     }
 
+    // ---- Genre, year, language, order ----
+
+    private static void label(TextView b, String value, String everything, String text) {
+        b.setText(value.isEmpty() ? everything : text);
+        b.setTextColor(value.isEmpty() ? Ui.TEXT : Ui.ACCENT);
+    }
+
+    private static String yearLabel(String y) { return y.equals(NONE) ? "Année inconnue" : y.endsWith("-") ? "Années " + y.substring(0, 4) : y; }
+    private static final String[][] LANGUAGES = {{"fr", "En français (sûr ou probable)"}, {"sure", "En français (sûr)"}, {"sub", "VOSTFR"}, {"other", "Autres langues"}, {NONE, "Langue inconnue"}};
+    private static final String[][] SORTS = {{"", "Ordre de la liste"}, {"new", "Année, récents d'abord"}, {"old", "Année, anciens d'abord"}, {"name", "Nom, de A à Z"}};
+    private static String languageLabel(String l) { for (String[] p : LANGUAGES) if (p[0].equals(l)) return p[1]; return ""; }
+    private static String sortLabel(String l) { for (String[] p : SORTS) if (p[0].equals(l)) return p[1]; return ""; }
+
+    /** Contents without a year go last. The order of the list stays between equals. */
+    private static void order(List<Channel> l, String how) {
+        if (how.equals("new")) Collections.sort(l, (a, b) -> b.year - a.year);
+        else if (how.equals("old")) Collections.sort(l, (a, b) -> (a.year == 0 ? 9999 : a.year) - (b.year == 0 ? 9999 : b.year));
+        else if (how.equals("name")) Collections.sort(l, (a, b) -> a.searchKey().compareTo(b.searchKey()));
+    }
+
+    private void set(String name, String value) {
+        lib.prefs().edit().putString(name, value).apply();
+        toTop = true;
+        refresh();
+    }
+
+    private interface Keys { void of(Filter f, Channel c, Map<String, Integer> n); }
+
+    /** Counts what each choice would show with the other filters. */
+    private void counts(Keys keys, Ui.Pick<Map<String, Integer>> then) {
+        Filter f = new Filter(section, country, group);
+        App.FILTER.execute(() -> {
+            Map<String, Integer> n = new HashMap<>();
+            for (Channel c : f.items()) if (f.inCountry(c) && f.inGroup(c)) keys.of(f, c, n);
+            App.UI.post(() -> { if (!isFinishing() && !isDestroyed()) then.on(n); });
+        });
+    }
+
+    private static void row(List<Ui.Row> rows, Map<String, Integer> n, String key, String label) { if (n.containsKey(key)) rows.add(new Ui.Row(key, label, String.valueOf(n.get(key)))); }
+    private static String all(Map<String, Integer> n) { return String.valueOf(n.containsKey("") ? n.get("") : 0); }
+
+    private void chooseGenre() {
+        counts((f, c, n) -> {
+            if (!f.inYears(c) || !f.inLanguage(c)) return;
+            count(n, "");
+            if (c.genres == 0) count(n, NONE);
+            for (int i = 0; i < Genres.NAMES.length; i++) if ((c.genres & 1 << i) != 0) count(n, String.valueOf(i));
+        }, n -> {
+            List<Ui.Row> rows = new ArrayList<>();
+            rows.add(new Ui.Row("", "Tous les genres", all(n)));
+            List<String> names = new ArrayList<>(java.util.Arrays.asList(Genres.NAMES));
+            Collator french = Collator.getInstance(Locale.FRENCH);
+            Collections.sort(names, french);
+            for (String g : names) { int i = java.util.Arrays.asList(Genres.NAMES).indexOf(g); row(rows, n, String.valueOf(i), g); }
+            row(rows, n, NONE, "Genre inconnu");
+            Ui.pick(this, "Genre", rows, genre, k -> { genre = k; set("genre", k); });
+        });
+    }
+
+    private void chooseYear() {
+        counts((f, c, n) -> {
+            if (!f.inGenre(c) || !f.inLanguage(c)) return;
+            count(n, "");
+            if (c.year == 0) { count(n, NONE); return; }
+            count(n, String.valueOf(c.year));
+            count(n, c.year / 10 * 10 + "-");
+        }, n -> {
+            List<Ui.Row> rows = new ArrayList<>();
+            rows.add(new Ui.Row("", "Toutes les années", all(n)));
+            int now = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR);
+            for (int y = now + 1; y > now - 10; y--) row(rows, n, String.valueOf(y), String.valueOf(y));
+            for (int y = now / 10 * 10; y >= 1900; y -= 10) row(rows, n, y + "-", "Années " + y);
+            row(rows, n, NONE, "Année inconnue");
+            Ui.pick(this, "Année de sortie", rows, years, k -> { years = k; set("years", k); });
+        });
+    }
+
+    private void chooseLanguage() {
+        counts((f, c, n) -> {
+            if (!f.inGenre(c) || !f.inYears(c)) return;
+            count(n, "");
+            if (c.french >= French.LIKELY) count(n, "fr");
+            count(n, c.french == French.YES ? "sure" : c.french == French.SUBTITLED ? "sub" : c.french == French.OTHER ? "other" : c.french == French.UNKNOWN ? NONE : "likely");
+        }, n -> {
+            List<Ui.Row> rows = new ArrayList<>();
+            rows.add(new Ui.Row("", "Toutes les langues", all(n)));
+            for (String[] p : LANGUAGES) row(rows, n, p[0], p[1]);
+            Ui.pick(this, "Langue", rows, language, k -> { language = k; set("language", k); });
+        });
+    }
+
+    private void chooseSort() {
+        Ui.Menu m = new Ui.Menu(this, "Trier");
+        for (String[] p : SORTS) m.add((p[0].equals(sort) ? "✓  " : "") + p[1], () -> { sort = p[0]; set("sort", p[0]); });
+        m.show();
+    }
+
+    private void sorting() {
+        int films = 0, year = 0, kind = 0, spoken = 0;
+        List<Channel> l = new ArrayList<>(lib.shows);
+        for (Channel c : lib.channels) if (c.type == Channel.MOVIE) l.add(c);
+        for (Channel c : l) {
+            films++;
+            if (c.year > 0) year++;
+            if (c.genres != 0) kind++;
+            if (c.french != French.UNKNOWN) spoken++;
+        }
+        String now = Sorter.status();
+        boolean key = !DetailActivity.key().isEmpty();
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Classement des films et séries").setMessage(String.format(Locale.FRENCH, "%,d films et séries\nAnnée connue : %,d\nGenre connu : %,d\nLangue connue ou devinée : %,d\n\n%s",
+                films, year, kind, spoken, !now.isEmpty() ? now : key ? "Terminé." : "Terminé avec les informations du fournisseur. Une clé TMDB (gratuite) complète ce qui manque.")).setNegativeButton("Fermer", null)
+                .setNeutralButton("Relancer", (d, w) -> { lib.classify(true); toast("Classement relancé"); });
+        if (!key) b.setPositiveButton("Clé TMDB", (d, w) -> DetailActivity.askKey(this, () -> lib.classify(false)));
+        else b.setPositiveButton(Sorter.paused() ? "Reprendre TMDB" : "Pause TMDB", (d, w) -> Sorter.pause(!Sorter.paused()));
+        b.show();
+    }
+
     private interface Label { String of(String key); }
 
     private void choose(String title, String everything, String nothing, Map<String, Integer> n, int all, String current, Label label, Label sort, Ui.Pick<String> done) {
@@ -618,6 +776,10 @@ public final class MainActivity extends Activity {
                 if (c.episodes != null) b.append(b.length() > 0 ? " · " : "").append(c.episodes.size()).append(c.episodes.size() > 1 ? " épisodes" : " épisode");
                 for (String k : c.groups) b.append(b.length() > 0 ? " · " : "").append(k);
                 sub = b.toString();
+                if (c.type != Channel.LIVE && c.show == null) {
+                    String about = (c.year > 0 ? String.valueOf(c.year) : "") + (c.year > 0 && c.genres != 0 ? " · " : "") + Genres.text(c.genres, 2);
+                    if (!about.isEmpty()) sub = about + (sub.isEmpty() ? "" : " · " + sub);
+                }
                 Recording had = Recorded.of(c);
                 int episodes = c.episodes == null ? 0 : Recorded.episodes(c);
                 String mine = had != null ? (Recorded.whole(had) ? "✓ " : "") + Recorded.label(c, had) : episodes > 0 ? "✓ " + episodes + (episodes > 1 ? " enregistrés" : " enregistré") : "";
@@ -1040,7 +1202,8 @@ public final class MainActivity extends Activity {
             });
         });
         m.add("Cache des images", this::imageCache);
-        m.add("Fiches films et séries (clé TMDB)", () -> DetailActivity.askKey(this, () -> { }));
+        m.add("Classement des films et séries", this::sorting);
+        m.add("Fiches films et séries (clé TMDB)", () -> DetailActivity.askKey(this, () -> lib.classify(false)));
         m.add("Stockage des enregistrements", this::storage);
         m.add("Réception depuis un téléphone", () -> TvLink.settings(this));
         m.add("Débit et qualité", () -> Quality.choose(this));

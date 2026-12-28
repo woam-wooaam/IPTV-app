@@ -67,6 +67,9 @@ public final class Shows {
         return c.recordId;
     }
 
+    /** Known from an earlier start. */
+    public static void id(Channel c, String id) { c.recordId = id; }
+
     /** Every id under which a recording with this title may be looked for. */
     public static String[] ids(String title) {
         int at = title.endsWith("]") ? title.lastIndexOf(" [") : -1; // the version, added when recording

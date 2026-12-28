@@ -11,3 +11,5 @@ java -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -Xmx40m -cp "$T:$C:$J" BigSer
 # The real recording service on stand-ins for Android.
 S=$(mktemp -d); javac -encoding UTF-8 -Xlint:none -implicit:class -sourcepath tests/fake:tests/service:app/src/main/java -cp "$J" -d "$S" tests/service/QueueTest.java
 java -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -cp "$S:$J" fr.moniptv.QueueTest "$(mktemp -d)" | tee "$T/log"; ! grep -qi echec "$T/log"
+javac -encoding UTF-8 -Xlint:none -implicit:class -sourcepath tests/fake:tests/service:app/src/main/java -cp "$J" -d "$S" tests/service/SorterTest.java
+java -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -cp "$S:$J" fr.moniptv.SorterTest "$(mktemp -d)" | tee "$T/log"; ! grep -qi echec "$T/log"

@@ -21,6 +21,9 @@ public class App extends android.content.Context {
         public android.content.SharedPreferences prefs() { return prefs; }
         public final fr.moniptv.core.History history = new fr.moniptv.core.History(new java.io.File("/nonexistent"));
         String activeList() { return "A"; }
+        public volatile java.util.List<fr.moniptv.core.Channel> shows = new java.util.ArrayList<>();
+        public final java.util.concurrent.atomic.AtomicInteger told = new java.util.concurrent.atomic.AtomicInteger();
+        void classified() { told.incrementAndGet(); }
     }
     public java.io.File getFilesDir() { return files; }
     public static Object service(String s) { return s.equals("n") ? new android.app.NotificationManager() : s.equals("p") ? new android.os.PowerManager() : s.equals("w") ? new android.net.wifi.WifiManager() : new android.net.ConnectivityManager(); }

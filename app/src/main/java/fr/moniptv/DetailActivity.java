@@ -21,9 +21,11 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import fr.moniptv.core.Catalog;
 import fr.moniptv.core.Channel;
 import fr.moniptv.core.Countries;
 import fr.moniptv.core.Details;
+import fr.moniptv.core.French;
 import fr.moniptv.core.History;
 import fr.moniptv.core.Shows;
 import fr.moniptv.core.Text;
@@ -277,6 +279,9 @@ public final class DetailActivity extends Activity {
         TextView fix = Ui.button(this, "Corriger le titre", R.drawable.ic_search, v -> correct());
         fix.setTag("fix");
         row.addView(fix, Ui.margin(Ui.lp(-2, -2, 0), 0, 0, dp(8), 0));
+        TextView spoken = Ui.button(this, French.LABELS[content.french], R.drawable.ic_subtitles, v -> language());
+        spoken.setTag("spoken");
+        row.addView(spoken, Ui.margin(Ui.lp(-2, -2, 0), 0, 0, dp(8), 0));
         if (key().isEmpty()) {
             TextView k = Ui.button(this, "Ajouter une clé TMDB", R.drawable.ic_settings, v -> askKey(this, () -> { build(); load(true); }));
             k.setTag("key");
@@ -289,6 +294,51 @@ public final class DetailActivity extends Activity {
         String credit = details.source.isEmpty() ? "" : "Informations : " + details.source + ".";
         if (details.source.contains("TMDB")) credit += "\nThis product uses the TMDB API but is not endorsed or certified by TMDB.";
         if (!credit.isEmpty()) page.addView(Ui.text(this, credit, 12, Ui.MUTED, false), Ui.margin(Ui.lp(-1, -2, 0), 0, dp(12), 0, 0));
+    }
+
+    // ---- Language ----
+
+    private void language() {
+        new Ui.Menu(this, "Langue : " + French.LABELS[content.french])
+                .add("Vérifier dans la vidéo", () -> listen(series() ? next() : content))
+                .add("C'est en français", () -> said(Catalog.SAID_YES))
+                .add("Ce n'est pas en français", () -> said(Catalog.SAID_NO))
+                .add("Laisser l'application décider", () -> said(Catalog.NOTHING)).show();
+    }
+
+    private void said(int what) {
+        Sorter.say(content, what);
+        App.UI.postDelayed(() -> { if (!isDestroyed()) build(); }, 700);
+    }
+
+    /** Opens the video just long enough to read what its sound tracks are. */
+    private void listen(Channel c) {
+        Toast.makeText(this, "Lecture des pistes son…", Toast.LENGTH_SHORT).show();
+        App.IO.execute(() -> {
+            List<String> found = new ArrayList<>();
+            String why = null;
+            android.media.MediaExtractor x = new android.media.MediaExtractor();
+            try {
+                java.util.Map<String, String> h = new java.util.HashMap<>();
+                h.put("User-Agent", c.userAgent != null ? c.userAgent : fr.moniptv.core.Http.USER_AGENT);
+                if (c.referrer != null) h.put("Referer", c.referrer);
+                String secret = c.auth == null ? null : c.auth.headerFor(new java.net.URL(c.url));
+                if (secret != null) h.put("Authorization", secret);
+                x.setDataSource(c.url, h);
+                for (int i = 0; i < x.getTrackCount(); i++) {
+                    android.media.MediaFormat f = x.getTrackFormat(i);
+                    if (f.getString("mime").startsWith("audio/")) found.add(f.containsKey("language") ? f.getString("language") : null);
+                }
+            } catch (IOException | RuntimeException e) { why = "Vidéo injoignable, ou format que cet appareil ne lit pas ainsi."; } finally { x.release(); }
+            StringBuilder names = new StringBuilder();
+            for (String l : found) names.append(names.length() > 0 ? ", " : "").append(l == null || l.isEmpty() || l.equals("und") ? "non précisée" : new java.util.Locale(l).getDisplayLanguage(java.util.Locale.FRENCH));
+            String text = why != null ? why : found.isEmpty() ? "Aucune piste son trouvée." : "Son : " + names;
+            Sorter.heard(c, found);
+            App.UI.post(() -> {
+                Toast.makeText(App.me, text, Toast.LENGTH_LONG).show();
+                App.UI.postDelayed(() -> { if (!isDestroyed()) build(); }, 700);
+            });
+        });
     }
 
     // ---- Episodes ----
@@ -558,7 +608,7 @@ public final class DetailActivity extends Activity {
         LinearLayout l = Ui.box(a, true);
         int p = Ui.dp(a, 20);
         l.setPadding(p, p / 2, p, 0);
-        l.addView(Ui.text(a, "TMDB fournit résumés en français, affiches et bandes-annonces. Crée un compte gratuit sur themoviedb.org, puis Paramètres > API, et colle ici ta clé. "
+        l.addView(Ui.text(a, "TMDB fournit résumés en français, affiches et bandes-annonces, et complète le classement par genre, année et langue (les titres de ta liste lui sont envoyés). Crée un compte gratuit sur themoviedb.org, puis Paramètres > API, et colle ici ta clé. "
                 + "Laisse vide pour t'en passer.", 14, Ui.MUTED, false));
         EditText e = Ui.field(a, "Clé TMDB");
         e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);

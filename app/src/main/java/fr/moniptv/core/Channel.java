@@ -30,6 +30,11 @@ public final class Channel {
     /** Password of the playlist's server, or null. */
     public Auth auth;
 
+    /** For films and series, filled by Catalog.apply(): 0 when unknown. genres: see Genres, french: see French. */
+    public short year;
+    public int genres;
+    public byte french;
+
     private String searchKey;
     /** Kept by Shows.id(). */
     String recordId;

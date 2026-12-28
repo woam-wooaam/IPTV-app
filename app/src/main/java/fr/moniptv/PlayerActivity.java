@@ -362,6 +362,12 @@ public final class PlayerActivity extends Activity implements Player.EventListen
     }
 
     @Override public void onTracksChanged(TrackGroupArray groups, TrackSelectionArray selections) {
+        List<String> spoken = new ArrayList<>();
+        for (int g = 0; g < groups.length; g++) for (int t = 0; t < groups.get(g).length; t++) {
+            Format f = groups.get(g).getFormat(t);
+            if (MimeTypes.isAudio(f.sampleMimeType)) spoken.add(f.language);
+        }
+        if (!isLocal()) Sorter.heard(channel, spoken);
         MappingTrackSelector.MappedTrackInfo info = selector.getCurrentMappedTrackInfo();
         if (info == null || info.getTypeSupport(C.TRACK_TYPE_AUDIO) != MappingTrackSelector.MappedTrackInfo.RENDERER_SUPPORT_UNSUPPORTED_TRACKS) return;
         for (int r = 0; r < info.getRendererCount(); r++) if (info.getRendererType(r) == C.TRACK_TYPE_AUDIO && info.getTrackGroups(r).length > 0) {

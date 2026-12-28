@@ -275,6 +275,84 @@ public final class Details {
         return e >= o.length() ? null : new JSONArray("[" + o.substring(a, e + 1) + "]").getString(0);
     }
 
+    // ---- Many at once, for Catalog ----
+
+    public interface Each { void on(String url, Catalog.Info i, String name); }
+
+    /** Start of the provider's addresses for this content, or null when it is not an Xtream one. */
+    public static String api(String url) {
+        Matcher m = XTREAM.matcher(url);
+        return m.matches() ? m.group(1) + "/player_api.php?username=" + m.group(3) + "&password=" + m.group(4) + "&action=" : null;
+    }
+
+    /** Everything that the provider says about its films, or its series. url: number of the film; empty for a series, known by its name. */
+    public static void provider(String api, boolean series, Each each) throws IOException {
+        HttpURLConnection c = new Http(null, null).open(api + (series ? "get_series" : "get_vod_streams"), -1, -1);
+        try (Reader in = new InputStreamReader(new BufferedInputStream(c.getInputStream(), 1 << 16), StandardCharsets.UTF_8)) {
+            objects(in, t -> {
+                try {
+                    JSONObject o = new JSONObject(t);
+                    Catalog.Info i = new Catalog.Info();
+                    i.genres = Genres.of(any(o, "genre", "genres"));
+                    i.year = yearOf(any(o, "releaseDate", "release_date", "releasedate", "year"));
+                    if (i.genres != 0 || i.year != 0) each.on(series ? "" : str(o, "stream_id"), i, str(o, "name"));
+                } catch (JSONException e) { /* the next ones may be right */ }
+            });
+        } finally { c.disconnect(); }
+    }
+
+    interface One { void on(String json); }
+
+    /** The objects of a long list, one at a time. */
+    static void objects(Reader in, One each) throws IOException {
+        char[] buf = new char[1 << 14];
+        StringBuilder one = new StringBuilder();
+        int n, depth = 0;
+        boolean text = false, escaped = false, inside = false;
+        while ((n = in.read(buf)) > 0) for (int i = 0; i < n; i++) {
+            char c = buf[i];
+            if (inside && one.length() < 200_000) one.append(c);
+            if (text) {
+                if (escaped) escaped = false; else if (c == '\\') escaped = true; else if (c == '"') text = false;
+                continue;
+            }
+            if (c == '"') text = true;
+            else if (c == '{' || c == '[') {
+                if (depth == 1 && c == '{') { inside = true; one.setLength(0); one.append(c); }
+                depth++;
+            } else if (c == '}' || c == ']') {
+                depth--;
+                if (depth == 1 && inside) { inside = false; each.on(one.toString()); }
+            }
+        }
+    }
+
+    /** One quick question to TMDB: only what classifying needs. Never null; nothing in it when TMDB does not know the title. */
+    public static Catalog.Info quick(String t, int y, boolean series, String key) throws IOException {
+        Catalog.Info i = new Catalog.Info();
+        i.asked = (int) (System.currentTimeMillis() / DAY);
+        try {
+            for (int turn = 0; turn < (y > 0 ? 2 : 1); turn++) {
+                JSONObject found = null;
+                int best = 49;
+                for (JSONObject r : list(tmdbGet("/search/" + (series ? "tv" : "movie") + "?language=fr-FR&query=" + enc(t) + (y > 0 && turn == 0 ? (series ? "&first_air_date_year=" : "&year=") + y : ""), key).optJSONArray("results"))) {
+                    int s = Titles.score(t, y, str(r, series ? "name" : "title"), str(r, series ? "original_name" : "original_title"), yearOf(str(r, series ? "first_air_date" : "release_date")));
+                    if (s > best) { best = s; found = r; }
+                }
+                if (found == null) continue;
+                JSONArray g = found.optJSONArray("genre_ids");
+                for (int k = 0; g != null && k < g.length(); k++) i.genres |= Genres.tmdb(g.optInt(k));
+                i.year = yearOf(str(found, series ? "first_air_date" : "release_date"));
+                i.language = str(found, "original_language");
+                if (!i.language.matches("[a-z]{2}")) i.language = "";
+                String k = Titles.key(t), french = Titles.key(str(found, series ? "name" : "title")), original = Titles.key(str(found, series ? "original_name" : "original_title"));
+                if (!french.equals(original)) i.titles = k.equals(french) ? Catalog.FRENCH_TITLE : k.equals(original) ? Catalog.ORIGINAL_TITLE : 0;
+                return i;
+            }
+        } catch (JSONException e) { throw new IOException("Réponse TMDB illisible"); }
+        return i;
+    }
+
     // ---- Wikipedia ----
 
     private void wikipedia(String t, int y, boolean series) throws IOException, JSONException {
