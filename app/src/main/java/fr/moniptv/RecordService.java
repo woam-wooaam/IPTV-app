@@ -210,6 +210,7 @@ public final class RecordService extends Service {
         }
         Recording r = new Recording();
         r.title = ch.name;
+        r.type = ch.type;
         r.logo = ch.logo.isEmpty() ? ch.spareLogo : ch.logo;
         r.started = System.currentTimeMillis();
         r.dir = new File(base, new SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.ROOT).format(new Date()));
@@ -232,7 +233,12 @@ public final class RecordService extends Service {
         return wanted.isEmpty() || wanted.equals(base.getPath()) ? "Enregistrement lancé" : "Support amovible absent : enregistrement dans la mémoire interne";
     }
 
-    private static void changed() { for (Runnable r : new ArrayList<>(LISTENERS)) r.run(); }
+    static void changed() {
+        tell();
+        Recorded.refresh();
+    }
+
+    static void tell() { for (Runnable r : new ArrayList<>(LISTENERS)) r.run(); }
 
     @Override public IBinder onBind(Intent i) { return null; }
 

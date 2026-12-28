@@ -34,7 +34,7 @@ public final class Shows {
                 c.season = t.season;
                 c.episode = t.episode;
             }
-            String key = Titles.key(t.title) + (t.year > 0 ? "-" + t.year : "");
+            String key = key(t);
             Channel s = shows.get(key);
             if (s == null) {
                 s = new Channel();
@@ -50,6 +50,34 @@ public final class Shows {
         }
         for (Channel s : shows.values()) Collections.sort(s.episodes, (a, b) -> a.season != b.season ? a.season - b.season : a.episode - b.episode);
         return new ArrayList<>(shows.values());
+    }
+
+    private static String key(Titles t) { return Titles.key(t.title) + (t.year > 0 ? "-" + t.year : ""); }
+
+    /** Same text for the same film or episode, whatever its language tag or quality. Null for a live channel or a whole series. */
+    public static String id(Channel c) {
+        if (c.type == Channel.LIVE || c.episodes != null) return null;
+        if (c.recordId == null) {
+            // Without a number, only the exact name tells two episodes apart.
+            c.recordId = c.type == Channel.MOVIE ? id(c.name) : c.show != null && c.episode > 0 ? c.show + "|" + c.season + "|" + c.episode : c.show == null ? id(c.name) : exact(c.name);
+        }
+        return c.recordId;
+    }
+
+    /** Every id under which a recording with this title may be looked for. */
+    public static String[] ids(String title) { return new String[] {id(title), exact(title)}; }
+
+    private static String exact(String name) { return "=" + Text.fold(name).trim(); }
+
+    private static String id(String name) {
+        int[] mark = new int[3];
+        if (Titles.mark(name, mark)) {
+            String start = name.substring(0, mark[0]);
+            return "series:" + key(Titles.parse(start.indexOf(' ') < 0 ? start.replace('.', ' ') : start)) + "|" + mark[1] + "|" + mark[2];
+        }
+        Titles t = Titles.parse(name);
+        if (t.episode > 0) return "series:" + key(t) + "|" + t.season + "|" + t.episode;
+        return t.season > 0 ? exact(name) : "film:" + key(t);
     }
 
     private static void add(Channel s, Channel c) {

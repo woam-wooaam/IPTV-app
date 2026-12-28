@@ -1,4 +1,4 @@
-- Pause et reprise des téléchargements de films et d'épisodes
-- Après une coupure, le téléchargement attend puis reprend au même endroit
-- Appareil éteint ou application fermée : reprise à la prochaine ouverture (hors données mobiles)
-- Correction : une coupure ne laisse plus de trous dans un film découpé en morceaux (HLS)
+- Films, séries et épisodes déjà enregistrés : signalés par ✓, avec un bouton pour lire l'enregistrement
+- Favoris : le filtre par pays ou catégorie ne les cache plus
+- Favoris : retrouvés par leur nom quand le fournisseur change les adresses
+- Étoile pendant un épisode : ajoute toute la série aux favoris

@@ -27,6 +27,8 @@ public final class Channel {
     public Auth auth;
 
     private String searchKey;
+    /** Kept by Shows.id(). */
+    String recordId;
 
     public String searchKey() {
         if (searchKey == null) searchKey = Text.fold(name);

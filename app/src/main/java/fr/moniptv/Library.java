@@ -6,6 +6,7 @@ import android.widget.Toast;
 import fr.moniptv.core.Access;
 import fr.moniptv.core.Auth;
 import fr.moniptv.core.Channel;
+import fr.moniptv.core.Favorites;
 import fr.moniptv.core.History;
 import fr.moniptv.core.Http;
 import fr.moniptv.core.LogoIndex;
@@ -50,7 +51,7 @@ public final class Library {
     private final Context ctx;
     private final SharedPreferences prefs;
     private final List<Playlist> playlists = new ArrayList<>();
-    private final Set<String> favorites;
+    private final Favorites favorites;
     private String activeId;
     private int loadNumber;
 
@@ -75,7 +76,7 @@ public final class Library {
         ctx = c;
         history = new History(new File(c.getFilesDir(), "history.json"));
         prefs = c.getSharedPreferences("app", Context.MODE_PRIVATE);
-        favorites = new HashSet<>(prefs.getStringSet("favorites", Collections.<String>emptySet()));
+        favorites = new Favorites(prefs.getString("favorites2", null), prefs.getStringSet("favorites", Collections.<String>emptySet()));
         activeId = prefs.getString("active", null);
         try {
             JSONArray a = new JSONArray(prefs.getString("playlists", "[]"));
@@ -145,11 +146,8 @@ public final class Library {
         // Xtream links contain the login: keep the favourites when it changes.
         String before = "/" + p.user + "/" + p.password + "/", after = "/" + user + "/" + password + "/";
         if (!p.user.isEmpty() && !user.isEmpty() && !before.equals(after)) {
-            for (String f : new ArrayList<>(favorites)) if (f.contains(before)) {
-                favorites.remove(f);
-                favorites.add(f.replace(before, after));
-            }
-            prefs.edit().putStringSet("favorites", new HashSet<>(favorites)).apply();
+            favorites.replace(before, after);
+            saveFavorites();
             history.replace(before, after);
             App.IO.execute(history::save);
         }
@@ -200,7 +198,9 @@ public final class Library {
         changed();
     }
 
-    public Set<String> favorites() { return new HashSet<>(favorites); }
+    public Set<String> favorites() { return favorites.urls(); }
+
+    private void saveFavorites() { prefs.edit().putString("favorites2", favorites.json()).apply(); }
 
     private void changed() {
         version++;
@@ -274,7 +274,12 @@ public final class Library {
     private void gather(List<Channel> l) {
         if (l.isEmpty()) return;
         gathering = true;
+        String list = activeId;
         App.IO.execute(() -> {
+            if (favorites.follow(l, list)) {
+                saveFavorites();
+                App.UI.post(this::changed);
+            }
             List<Channel> series = Shows.group(l);
             App.UI.post(() -> {
                 if (l != channels) return;
@@ -400,13 +405,12 @@ public final class Library {
         }
     }
 
-    public boolean isFavorite(Channel c) { return favorites.contains(c.url); }
+    public boolean isFavorite(Channel c) { return favorites.has(c); }
 
     public boolean toggleFavorite(Channel c) {
-        boolean now = favorites.add(c.url);
-        if (!now) favorites.remove(c.url);
+        boolean now = favorites.toggle(c, activeId == null ? "" : activeId);
         version++;
-        prefs.edit().putStringSet("favorites", new HashSet<>(favorites)).apply();
+        saveFavorites();
         return now;
     }
 }

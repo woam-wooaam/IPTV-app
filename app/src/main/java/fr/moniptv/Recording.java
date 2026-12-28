@@ -26,6 +26,8 @@ public final class Recording {
     public File dir;
     public String title = "", logo = "", state = DONE, error = "";
     public long started, durationMs, bytes;
+    /** Kind of the channel it comes from, or -1. */
+    public int type = -1;
     /** How much of the film is here, or -1. */
     public int percent = -1;
 
@@ -39,6 +41,7 @@ public final class Recording {
         p.setProperty("durationMs", String.valueOf(durationMs));
         p.setProperty("bytes", String.valueOf(bytes));
         p.setProperty("percent", String.valueOf(percent));
+        p.setProperty("type", String.valueOf(type));
         try (OutputStream o = new FileOutputStream(new File(dir, "info.properties"))) { p.store(o, null); }
     }
 
@@ -55,6 +58,7 @@ public final class Recording {
         r.durationMs = number(p.getProperty("durationMs"));
         r.bytes = number(p.getProperty("bytes"));
         r.percent = (int) number(p.getProperty("percent", "-1"));
+        r.type = (int) number(p.getProperty("type", "-1"));
         return r;
     }
 
@@ -194,5 +198,6 @@ public final class Recording {
         File[] fs = dir.listFiles();
         if (fs != null) for (File f : fs) f.delete();
         dir.delete();
+        Recorded.refresh();
     }
 }

@@ -29,7 +29,7 @@ import java.util.List;
 /** Colours and small view builders shared by the screens. */
 final class Ui {
     static final int BG = 0xFF10151F, PANEL = 0xFF18202E, CARD = 0xFF1E2838, LOGO = 0xFF2C384C, LINE = 0xFF33415A;
-    static final int TEXT = 0xFFF1F4F9, MUTED = 0xFFA3AFC2, ACCENT = 0xFFFFC145, ON_ACCENT = 0xFF1B1503, REC = 0xFFF0483E;
+    static final int TEXT = 0xFFF1F4F9, MUTED = 0xFFA3AFC2, ACCENT = 0xFFFFC145, ON_ACCENT = 0xFF1B1503, REC = 0xFFF0483E, DONE = 0xFF6BD694;
 
     interface Pick<T> { void on(T value); }
 

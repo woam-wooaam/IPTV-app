@@ -49,7 +49,7 @@ public final class DetailActivity extends Activity {
     private static final int STEP = 60;
     private int rows = STEP;
     private LinearLayout episodeList;
-    private TextView recordButton, favoriteButton;
+    private TextView recordButton, favoriteButton, ownButton, ownText;
     private final Runnable jobs = this::updateButtons;
 
     @Override protected void onCreate(Bundle b) {
@@ -161,6 +161,8 @@ public final class DetailActivity extends Activity {
         String line = details.line();
         if (line.isEmpty() && name.year > 0) line = String.valueOf(name.year);
         if (!line.isEmpty()) text.addView(Ui.text(this, line, 14, Ui.MUTED, false), Ui.margin(Ui.lp(-1, -2, 0), 0, dp(6), 0, 0));
+        ownText = Ui.text(this, "", 14, Ui.DONE, true); // filled by updateButtons()
+        text.addView(ownText, Ui.margin(Ui.lp(-1, -2, 0), 0, dp(8), 0, 0));
         head.addView(text, Ui.margin(Ui.lp(0, -2, 1), dp(wide ? 28 : 16), 0, 0, 0));
         page.addView(head, Ui.lp(-1, -2, 0));
 
@@ -223,13 +225,18 @@ public final class DetailActivity extends Activity {
         start.setVisibility(begun ? View.VISIBLE : View.GONE);
         TextView b = Ui.button(this, "Bande-annonce", R.drawable.ic_movie, v -> trailer());
         b.setTag("trailer");
+        ownButton = Ui.button(this, "Lire l'enregistrement", R.drawable.ic_done, v -> {
+            Recording r = Recorded.of(content);
+            if (r != null) MainActivity.play(this, r);
+        });
+        ownButton.setTag("own");
         recordButton = Ui.button(this, "", R.drawable.ic_record, v -> record());
         recordButton.setTag("record");
         recordButton.setVisibility(series() ? View.GONE : View.VISIBLE);
         favoriteButton = Ui.button(this, "", R.drawable.ic_star_border, v -> { App.me.library.toggleFavorite(content); updateButtons(); });
         favoriteButton.setTag("favorite");
         LinearLayout row = Ui.box(this, false);
-        for (View v : new View[] {a, start, b, recordButton, favoriteButton}) row.addView(v, Ui.margin(Ui.lp(-2, -2, 0), 0, 0, dp(8), 0));
+        for (View v : new View[] {a, start, ownButton, b, recordButton, favoriteButton}) row.addView(v, Ui.margin(Ui.lp(-2, -2, 0), 0, 0, dp(8), 0));
         HorizontalScrollView s = new HorizontalScrollView(this);
         s.setHorizontalScrollBarEnabled(false);
         s.addView(row);
@@ -244,6 +251,13 @@ public final class DetailActivity extends Activity {
         boolean running = RecordService.byUrl(content.url) != null;
         recordButton.setText(!running ? MainActivity.recordLabel(content) : RecordService.byUrl(content.url).canPause() ? "Pause ou arrêt du téléchargement" : "Arrêter l'enregistrement");
         recordButton.setCompoundDrawables(Ui.icon(this, running ? R.drawable.ic_stop : R.drawable.ic_record, Ui.REC, 22), null, null, null);
+        Recording r = Recorded.of(content);
+        int n = series() ? Recorded.episodes(content) : 0;
+        ownButton.setVisibility(r == null ? View.GONE : View.VISIBLE);
+        ownButton.setCompoundDrawables(Ui.icon(this, R.drawable.ic_done, Ui.DONE, 22), null, null, null);
+        ownText.setVisibility(r == null && n == 0 ? View.GONE : View.VISIBLE);
+        ownText.setText(r != null ? (Recorded.whole(r) ? "✓ " : "") + Recorded.label(r) + " · " + Text.size(r.bytes) + " · " + new java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.FRENCH).format(new java.util.Date(r.started))
+                : "✓ " + n + (n > 1 ? " épisodes déjà enregistrés" : " épisode déjà enregistré"));
         if (series() && episodeList != null) showSeason();
     }
 
@@ -336,8 +350,11 @@ public final class DetailActivity extends Activity {
         for (Channel c : all.subList(0, Math.min(rows, all.size()))) {
             String extra = Titles.parse(c.name).episodeTitle, code = label(c);
             boolean running = RecordService.byUrl(c.url) != null;
-            TextView t = Ui.button(this, code.isEmpty() ? c.name : code + (extra.isEmpty() ? "" : "  ·  " + extra), running ? R.drawable.ic_record : R.drawable.ic_play, v -> play(c));
+            Recording had = running ? null : Recorded.of(c);
+            String own = had == null ? "" : "  ·  " + (Recorded.whole(had) ? "✓ " : "") + Recorded.label(had);
+            TextView t = Ui.button(this, code.isEmpty() ? c.name + own : code + own + (extra.isEmpty() ? "" : "  ·  " + extra), running ? R.drawable.ic_record : R.drawable.ic_play, v -> play(c));
             if (running) t.setCompoundDrawables(Ui.icon(this, R.drawable.ic_record, Ui.REC, 22), null, null, null);
+            if (had != null) t.setCompoundDrawables(Ui.icon(this, Recorded.whole(had) ? R.drawable.ic_done : R.drawable.ic_pause, Ui.DONE, 22), null, null, null);
             if (c.url.equals(last)) t.setTextColor(Ui.ACCENT);
             t.setTag("episode" + c.url);
             t.setOnLongClickListener(v -> { menu(c); return true; });
@@ -360,6 +377,7 @@ public final class DetailActivity extends Activity {
     private void menu(Channel c) {
         RecordService.Job j = RecordService.byUrl(c.url);
         Ui.Menu m = new Ui.Menu(this, c.name).add("Lire", () -> play(c));
+        MainActivity.own(this, m, c);
         if (j != null) MainActivity.stopping(m, j); else m.add(MainActivity.recordLabel(c), () -> MainActivity.record(this, c));
         m.show();
     }

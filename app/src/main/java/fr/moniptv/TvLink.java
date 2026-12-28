@@ -137,7 +137,7 @@ final class TvLink {
             if (!f.dir.renameTo(to)) throw new IOException("Rangement impossible");
             r.dir = to;
             App.UI.post(() -> {
-                for (Runnable l : new ArrayList<>(RecordService.LISTENERS)) l.run();
+                RecordService.changed();
                 if (screen == null || screen.isFinishing() || PlayerActivity.playing != null) { toast("Reçu : " + r.title); return; }
                 Activity a = screen;
                 new AlertDialog.Builder(a).setTitle("Enregistrement reçu").setMessage("« " + r.title + " » (" + Text.size(r.bytes) + "), envoyé par " + f.from + ".")

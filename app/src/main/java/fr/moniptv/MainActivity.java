@@ -128,6 +128,7 @@ public final class MainActivity extends Activity {
         lib.listener = this::refresh;
         RecordService.LISTENERS.add(jobsChanged);
         refresh();
+        Recorded.refresh();
         App.IO.execute(RecordService::resumeAll);
         App.UI.postDelayed(tick, 1000);
     }
@@ -342,8 +343,10 @@ public final class MainActivity extends Activity {
             return out;
         }
 
-        boolean inCountry(Channel c) { return section == RESUME || country.isEmpty() || (country.equals(NONE) ? c.countries.length == 0 : c.inCountry(country)); }
-        boolean inGroup(Channel c) { return section == RESUME || group.isEmpty() || (group.equals(NONE) ? c.groups.length == 0 : c.inGroup(group)); }
+        /** The filters are remembered: they must not hide favourites that were chosen by hand. */
+        boolean own() { return section == RESUME || section == FAVORITES; }
+        boolean inCountry(Channel c) { return own() || country.isEmpty() || (country.equals(NONE) ? c.countries.length == 0 : c.inCountry(country)); }
+        boolean inGroup(Channel c) { return own() || group.isEmpty() || (group.equals(NONE) ? c.groups.length == 0 : c.inGroup(group)); }
     }
 
     private void refresh() {
@@ -357,7 +360,7 @@ public final class MainActivity extends Activity {
         Library.Playlist p = lib.active();
         playlistButton.setText(p == null ? "Ajouter une liste" : p.name);
         lib.prefs().edit().putInt("section", section).putString("group", group).apply(); // for the next start
-        filters.setVisibility(section == RECORDINGS || section == RESUME ? View.GONE : View.VISIBLE);
+        filters.setVisibility(section == RECORDINGS || section == RESUME || section == FAVORITES ? View.GONE : View.VISIBLE);
         recordingBar.setVisibility(section == RECORDINGS ? View.VISIBLE : View.GONE);
         countryButton.setText(country.isEmpty() ? "Tous les pays" : country.equals(NONE) ? "Sans pays" : Countries.flag(country) + "  " + Countries.label(country));
         countryButton.setTextColor(country.isEmpty() ? Ui.TEXT : Ui.ACCENT);
@@ -415,9 +418,13 @@ public final class MainActivity extends Activity {
         else if (lib.error != null && lib.loginProblem) say(lib.error, "Saisir l'identifiant", () -> editLink(p), false);
         else if (lib.error != null) say(lib.error, "Réessayer", () -> lib.load(true), false);
         else if (!shown.isEmpty()) say(null, null, null, false);
-        else if (section == SERIES && lib.gathering) say("Classement des séries…", null, null, true);
+        else if ((section == SERIES || section == FAVORITES) && lib.gathering) say("Classement des séries…", null, null, true);
+        else if (section == FAVORITES) {
+            int n = lib.favorites().size();
+            say(!query.isEmpty() ? "Aucun favori avec ce nom." : n == 0 ? "Aucun favori. Appuie longtemps sur une chaîne pour l'ajouter, ou utilise l'étoile sur la page d'un film ou d'une série."
+                    : (n > 1 ? "Tes " + n + " favoris ne sont pas" : "Ton favori n'est pas") + " dans cette liste. Change de liste avec le bouton « " + p.name + " ».", null, null, false);
+        }
         else if (!country.isEmpty() || !group.isEmpty() || !query.isEmpty()) say("Aucun contenu avec ces filtres.", "Effacer les filtres", this::clearFilters, false);
-        else if (section == FAVORITES) say("Aucun favori. Appuie longtemps sur une chaîne pour l'ajouter.", null, null, false);
         else say("Cette liste ne contient rien dans « " + SECTIONS[section] + " ».", null, null, false);
     }
 
@@ -533,7 +540,7 @@ public final class MainActivity extends Activity {
 
     // ---- Items ----
 
-    private static final class Holder { ImageView logo, star; TextView letter, name, sub; ProgressBar bar; }
+    private static final class Holder { ImageView logo, star; TextView letter, name, sub, badge; ProgressBar bar; }
 
     private final BaseAdapter adapter = new BaseAdapter() {
         @Override public int getCount() { return section == RECORDINGS ? recordings.size() : shown.size(); }
@@ -579,6 +586,13 @@ public final class MainActivity extends Activity {
                 if (c.episodes != null) b.append(b.length() > 0 ? " · " : "").append(c.episodes.size()).append(c.episodes.size() > 1 ? " épisodes" : " épisode");
                 for (String k : c.groups) b.append(b.length() > 0 ? " · " : "").append(k);
                 sub = b.toString();
+                Recording had = Recorded.of(c);
+                int episodes = c.episodes == null ? 0 : Recorded.episodes(c);
+                String mine = had != null ? (Recorded.whole(had) ? "✓ " : "") + Recorded.label(had) : episodes > 0 ? "✓ " + episodes + (episodes > 1 ? " enregistrés" : " enregistré") : "";
+                if (h.badge != null) {
+                    h.badge.setText(had != null && !Recorded.whole(had) && had.percent >= 0 ? had.percent + " %" : mine);
+                    h.badge.setVisibility(mine.isEmpty() ? View.GONE : View.VISIBLE);
+                } else if (!mine.isEmpty()) sub = mine + (sub.isEmpty() ? "" : " · " + sub);
                 History.Entry e = c.type == Channel.LIVE && section != RESUME ? null : lib.history.get(c.url);
                 if (section == RESUME && e != null) {
                     sub = e.duration == 0 ? "Épisode suivant" : "Reste " + Text.clock(e.duration - e.position);
@@ -627,6 +641,13 @@ public final class MainActivity extends Activity {
         FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP | Gravity.RIGHT);
         sp.setMargins(0, dp(5), dp(5), 0);
         f.addView(h.star, sp);
+        h.badge = Ui.line(this, "", 11, Ui.DONE, true);
+        h.badge.setPadding(dp(6), dp(2), dp(6), dp(2));
+        h.badge.setBackground(Ui.shape(0xE610151F, dp(6), 0, 0));
+        h.badge.setVisibility(View.GONE);
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.LEFT);
+        bp.setMargins(dp(5), dp(5), dp(30), 0);
+        f.addView(h.badge, bp);
         l.addView(f, Ui.lp(-1, -2, 0));
         h.name = Ui.text(this, "", 14, Ui.TEXT, true);
         h.name.setLines(2);
@@ -721,6 +742,7 @@ public final class MainActivity extends Activity {
                     r.error = "";
                     try { r.save(); } catch (IOException e) { return; }
                     RecordService.forget(r.dir.getName());
+                    Recorded.refresh();
                     App.UI.post(this::loadRecordings);
                 }));
                 else m.add("Envoyer sur ma TV", () -> TvLink.send(this, Collections.singletonList(r))).add("Partager", () -> share(r)).add("Envoyer par Wi-Fi vers un téléphone ou un PC", this::wifi).add("Copier dans la galerie vidéo", () -> export(r))
@@ -755,6 +777,7 @@ public final class MainActivity extends Activity {
             return;
         }
         m.add("Lire", () -> playNow(i));
+        own(this, m, c);
         m.add("Ouvrir avec une autre application", () -> Players.elsewhere(this, c));
         if (j != null) stopping(m, j);
         else m.add(recordLabel(c), () -> record(this, c));
@@ -762,7 +785,18 @@ public final class MainActivity extends Activity {
         m.show();
     }
 
-    static String recordLabel(Channel c) { return RecordService.isPaused(c.url) ? "Reprendre le téléchargement" : "Enregistrer"; }
+    static String recordLabel(Channel c) { return RecordService.isPaused(c.url) ? "Reprendre le téléchargement" : had(c) ? "Enregistrer à nouveau" : "Enregistrer"; }
+
+    private static boolean had(Channel c) {
+        Recording r = Recorded.of(c);
+        return r != null && Recorded.whole(r);
+    }
+
+    /** For a film or an episode that is already here, whole or not. */
+    static void own(Activity a, Ui.Menu m, Channel c) {
+        Recording r = Recorded.of(c);
+        if (r != null) m.add("Lire l'enregistrement", () -> play(a, r));
+    }
 
     /** Adds the ways to stop. A live stream has no pause: what is broadcast meanwhile would be lost. */
     static Ui.Menu stopping(Ui.Menu m, RecordService.Job j) {
