@@ -16,6 +16,7 @@ Lecteur IPTV pour téléphone Android et Android TV (Android 7 ou plus récent).
 - Lecture HLS, DASH, MPEG-TS, MP4, MKV ; choix du son et des sous-titres ; format d'image
 - Enregistrement en arrière-plan : HLS (y compris AES-128 et son séparé), MPEG-TS, MP4, MKV
 - Stockage interne, carte SD, clé ou disque USB ; déplacement d'un stockage à l'autre
+- Envoi du téléphone vers la TV sur le réseau local (`Receiver`, `Sender`, `TvLink`) : recherche automatique, accord donné sur la TV, reprise après coupure ; ports 8091 (TCP) et 8092 (UDP), sans chiffrement
 - Partage : conversion MP4 sans perte (FFmpeg), feuille de partage Android, page Wi-Fi avec QR code, copie vers la galerie vidéo
 
 Non pris en charge : flux protégés par DRM, enregistrement DASH, liens YouTube / Dailymotion / Twitch, RTMP / RTSP / UDP.

@@ -218,9 +218,12 @@ public final class MainActivity extends Activity {
         filters.addView(countryButton, Ui.lp(0, -2, 1));
         filters.addView(groupButton, Ui.margin(Ui.lp(0, -2, 1), gap, 0, 0, 0));
 
-        recordingBar = Ui.box(this, false);
-        recordingBar.addView(Ui.button(this, "Récupérer par Wi-Fi", R.drawable.ic_wifi, v -> wifi()), Ui.lp(0, -2, 1));
-        recordingBar.addView(Ui.button(this, "Stockage", R.drawable.ic_storage, v -> storage()), Ui.margin(Ui.lp(0, -2, 1), gap, 0, 0, 0));
+        recordingBar = Ui.box(this, true);
+        LinearLayout pair = Ui.box(this, false);
+        pair.addView(Ui.button(this, "Récupérer par Wi-Fi", R.drawable.ic_wifi, v -> wifi()), Ui.lp(0, -2, 1));
+        pair.addView(Ui.button(this, "Stockage", R.drawable.ic_storage, v -> storage()), Ui.margin(Ui.lp(0, -2, 1), gap, 0, 0, 0));
+        recordingBar.addView(pair, Ui.lp(-1, -2, 0));
+        if (!tv) recordingBar.addView(Ui.button(this, "Envoyer sur ma TV", R.drawable.ic_tv, v -> chooseForTv()), Ui.margin(Ui.lp(-1, -2, 0), 0, gap, 0, 0));
         recordingBar.setVisibility(View.GONE);
 
         LinearLayout root = Ui.box(this, !wide);
@@ -688,15 +691,17 @@ public final class MainActivity extends Activity {
         startActivity(new Intent(this, DetailActivity.class));
     }
 
-    private void play(Recording r) {
+    private void play(Recording r) { play(this, r); }
+
+    static void play(Activity a, Recording r) {
         Uri u = r.playUri();
-        if (u == null) { toast(RecordService.isActive(r.dir) ? "L'enregistrement démarre, réessaie dans quelques secondes." : "Rien n'a été enregistré. " + r.error); return; }
+        if (u == null) { Toast.makeText(App.me, RecordService.isActive(r.dir) ? "L'enregistrement démarre, réessaie dans quelques secondes." : "Rien n'a été enregistré. " + r.error, Toast.LENGTH_LONG).show(); return; }
         Channel c = new Channel();
         c.name = r.title;
         c.url = u.toString();
         c.logo = r.logo;
         PlayerActivity.queue = Collections.singletonList(c);
-        startActivity(new Intent(this, PlayerActivity.class).putExtra("index", 0));
+        a.startActivity(new Intent(a, PlayerActivity.class).putExtra("index", 0));
     }
 
     private void menu(int i) {
@@ -706,7 +711,7 @@ public final class MainActivity extends Activity {
             RecordService.Job j = RecordService.job(r.dir);
             Ui.Menu m = new Ui.Menu(this, r.title).add("Lire", () -> play(r));
             if (j != null) m.add("Arrêter l'enregistrement", () -> RecordService.stop(j));
-            else m.add("Partager", () -> share(r)).add("Envoyer par Wi-Fi vers un téléphone ou un PC", this::wifi).add("Copier dans la galerie vidéo", () -> export(r))
+            else m.add("Envoyer sur ma TV", () -> TvLink.send(this, Collections.singletonList(r))).add("Partager", () -> share(r)).add("Envoyer par Wi-Fi vers un téléphone ou un PC", this::wifi).add("Copier dans la galerie vidéo", () -> export(r))
                     .add("Déplacer vers un autre stockage", () -> move(r)).add("Supprimer", () ->
                     Ui.confirm(this, "Supprimer ?", "« " + r.title + " » sera effacé définitivement.", "Supprimer", () -> App.IO.execute(() -> {
                         r.delete();
@@ -808,6 +813,21 @@ public final class MainActivity extends Activity {
         });
     }
 
+    /** Several recordings at once. */
+    private void chooseForTv() {
+        List<Recording> l = new ArrayList<>();
+        for (Recording r : recordings) if (!RecordService.isActive(r.dir) && r.playUri() != null) l.add(r);
+        if (l.isEmpty()) { toast("Aucun enregistrement terminé à envoyer."); return; }
+        String[] names = new String[l.size()];
+        boolean[] on = new boolean[l.size()];
+        for (int i = 0; i < names.length; i++) names[i] = l.get(i).title + " (" + Text.size(l.get(i).bytes) + ")";
+        new AlertDialog.Builder(this).setTitle("Envoyer sur ma TV").setMultiChoiceItems(names, on, (d, i, yes) -> on[i] = yes).setNegativeButton("Annuler", null).setPositiveButton("Envoyer", (d, w) -> {
+            List<Recording> chosen = new ArrayList<>();
+            for (int i = 0; i < on.length; i++) if (on[i]) chosen.add(l.get(i));
+            if (chosen.isEmpty()) toast("Coche au moins un enregistrement."); else TvLink.send(this, chosen);
+        }).show();
+    }
+
     private void wifi() { startActivity(new Intent(this, WifiShareActivity.class)); }
 
     private void move(Recording r) {
@@ -844,6 +864,7 @@ public final class MainActivity extends Activity {
         m.add("Cache des images", this::imageCache);
         m.add("Fiches films et séries (clé TMDB)", () -> DetailActivity.askKey(this, () -> { }));
         m.add("Stockage des enregistrements", this::storage);
+        m.add("Réception depuis un téléphone", () -> TvLink.settings(this));
         m.add("Rechercher une mise à jour (version " + Updater.installed(this).versionName + ")", () -> Updater.check(this, true));
         m.show();
     }

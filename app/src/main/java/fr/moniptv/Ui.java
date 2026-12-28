@@ -237,6 +237,9 @@ final class Ui {
         box.setPadding(p, p, p, p);
         android.widget.ProgressBar bar = new android.widget.ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal);
         bar.setMax(100);
+        TextView text = text(a, "", 15, TEXT, false);
+        text.setVisibility(View.GONE);
+        box.addView(text, margin(lp(-1, -2, 0), 0, 0, 0, dp(a, 12)));
         box.addView(bar, lp(-1, -2, 0));
         java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean();
         AlertDialog d = new AlertDialog.Builder(a).setTitle(title).setView(box).setNegativeButton("Annuler", null).create();
@@ -250,6 +253,7 @@ final class Ui {
                 r = work.run(new Remux.Progress() {
                     @Override public void on(int percent) { App.UI.post(() -> bar.setProgress(percent)); }
                     @Override public boolean cancelled() { return stop.get(); }
+                    @Override public void say(String s) { App.UI.post(() -> { text.setText(s); text.setVisibility(View.VISIBLE); }); }
                 });
             } catch (java.io.IOException | RuntimeException x) { e = Library.explain(x); }
             String result = r, problem = e;

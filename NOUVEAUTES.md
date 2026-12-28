@@ -1,3 +1,2 @@
-- Shield : affichage vidéo de secours après un plantage du lecteur
-- L'application ne redémarre plus son lecteur quand la TV change de résolution ou de mode HDR
-- Rapport de plantage avec le nom exact de la fonction en cause
+- Envoyer des enregistrements du téléphone vers la TV : la TV est trouvée toute seule, il suffit d'accepter une fois
+- L'envoi reprend où il s'est arrêté après une coupure

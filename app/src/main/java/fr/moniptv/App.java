@@ -78,9 +78,13 @@ public final class App extends Application {
                 if (a instanceof PlayerActivity) STEPS.setLength(0);
                 state().edit().putString("doing", a.getClass().getSimpleName()).putInt("version", Updater.installed(me).versionCode).commit();
             }
-            @Override public void onActivityStopped(Activity a) { if (--shown == 0) state().edit().remove("doing").commit(); }
+            @Override public void onActivityStopped(Activity a) {
+                if (--shown > 0) return;
+                state().edit().remove("doing").commit();
+                TvLink.screen(null);
+            }
             @Override public void onActivityCreated(Activity a, Bundle b) { }
-            @Override public void onActivityResumed(Activity a) { }
+            @Override public void onActivityResumed(Activity a) { TvLink.screen(a); }
             @Override public void onActivityPaused(Activity a) { }
             @Override public void onActivitySaveInstanceState(Activity a, Bundle b) { }
             @Override public void onActivityDestroyed(Activity a) { }

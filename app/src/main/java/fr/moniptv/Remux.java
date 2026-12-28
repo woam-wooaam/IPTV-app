@@ -11,6 +11,8 @@ final class Remux {
     interface Progress {
         void on(int percent);
         boolean cancelled();
+        /** One or more lines under the title. */
+        default void say(String text) { }
     }
 
     private Remux() {}
