@@ -89,8 +89,8 @@ def search(t, name):
     key("KEYCODE_MOVE_END"); sh("input keyevent " + " ".join(["67"] * 40)); sh("input text '%s'" % t.replace(" ", "%s")); time.sleep(2); key("KEYCODE_ENTER"); time.sleep(6); shot(name)
 if edit:
     tap("Accueil", True); time.sleep(3)
-    search("comedie francaise 2010", "recherche-genre"); search("harry poter", "recherche-faute")
-    need("faute de frappe", bool(find("Harry Potter")))
+    search("comedie francaise 2010", "recherche-genre"); search("forestgump", "recherche-faute")
+    need("faute de frappe", bool(find("Forrestgump")))
     search("zzzzzzzz", "recherche-vide"); need("rien trouvé : dit", bool(find("Aucun résultat")))
     search(re.sub(r" \(.*", "", film), "recherche-titre")
 if tap(film, True):
