@@ -6,7 +6,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -43,7 +42,7 @@ public final class StreamRecorder implements Runnable {
     }
 
     /** FAT32 drives refuse files of 4 GB and more. */
-    private static final long MAX_FILE = 3_900_000_000L;
+    private static final long MAX_FILE = Pieces.SAFE;
     private static final long MIN_FREE = 200_000_000L;
     // Not final: the tests shorten them.
     static long giveUpMs = 120_000, liveGiveUpMs = 600_000, waitMs = 1_800_000, firstWaitMs = 300_000, retryMs = 2000, longRetryMs = 15_000;
@@ -76,6 +75,7 @@ public final class StreamRecorder implements Runnable {
     private final Set<String> closed = Collections.synchronizedSet(new HashSet<>());
     private volatile int tracks = 1;
     private Runnable known;
+    private long limit;
 
     /** maxMs &lt;= 0: until stop() is called or the content ends. */
     public StreamRecorder(String url, String userAgent, String referrer, Auth auth, File dir, long maxMs) { this(url, userAgent, referrer, auth, dir, maxMs, null, 1080); }
@@ -105,6 +105,9 @@ public final class StreamRecorder implements Runnable {
         this.bytes.set(bytes);
         this.mediaMs = u.totalMs > 0 ? mediaMs : 0;
     }
+
+    /** To call before run(): largest file of the drive, from Pieces.limit(). */
+    public void limit(long bytes) { limit = bytes; }
 
     /** To call before run(). Runs once, on the recorder's thread, when the content turns out to be a film: it can be paused. */
     public void onKnown(Runnable r) { known = r; }
@@ -234,40 +237,28 @@ public final class StreamRecorder implements Runnable {
 
     /** A file that is pushed to the drive regularly. */
     private static final class Drive {
-        final FileOutputStream out;
-        private final File file;
-        private long pending, size;
+        private final Pieces.Writer out;
+        private long pending;
         int syncs;
 
-        /** Keeps the first bytes of a file that exists. */
-        Drive(File f, long keep) throws DiskException {
-            file = f;
-            try {
-                out = new FileOutputStream(f, keep > 0);
-                if (keep > 0) truncate(keep);
-            } catch (DiskException e) { throw e; } catch (IOException e) { throw new DiskException(e); }
+        /** Keeps the first bytes of a file that exists. limit: see Pieces.Writer. */
+        Drive(File f, long keep, long limit) throws DiskException {
+            try { out = new Pieces.Writer(f, keep, limit); } catch (IOException e) { throw new DiskException(e); }
         }
 
         void write(byte[] b, int n) throws DiskException {
             try {
                 out.write(b, 0, n);
-                size += n;
-                if ((pending += n) >= SYNC_EVERY) { Disk.sync(out); pending = 0; syncs++; }
+                if ((pending += n) >= SYNC_EVERY) { out.sync(); pending = 0; syncs++; }
             } catch (IOException e) { throw new DiskException(e); }
         }
 
         void truncate(long to) throws DiskException {
-            try {
-                out.getChannel().truncate(to);
-                out.getChannel().position(to);
-                size = to;
-            } catch (IOException e) { throw new DiskException(e); }
+            try { out.truncate(to); } catch (IOException e) { throw new DiskException(e); }
         }
 
         void close() throws DiskException {
-            Disk.sync(out);
             try { out.close(); } catch (IOException e) { throw new DiskException(e); }
-            if (file.length() != size) throw new DiskException("Écriture impossible : fichier incomplet sur ce stockage");
         }
     }
 
@@ -285,7 +276,7 @@ public final class StreamRecorder implements Runnable {
         if (resume) {
             File f = new File(dir, "video.m3u8").exists() ? null : saved();
             if (f != null) {
-                long have = clean ? f.length() : Math.max(0, f.length() - rollback);
+                long length = Pieces.length(f), have = clean ? length : Math.max(0, length - rollback);
                 if (have > 0) {
                     copy(null, f, expected, have);
                     return;
@@ -325,7 +316,7 @@ public final class StreamRecorder implements Runnable {
     /** The file of an earlier run, or null. */
     private File saved() {
         File[] l = dir.listFiles();
-        if (l != null) for (File f : l) if (f.getName().startsWith("video-001.") && f.length() > 0) return f;
+        if (l != null) for (File f : l) if (f.getName().startsWith("video-001.") && !Pieces.isNext(f) && f.length() > 0) return f;
         return null;
     }
 
@@ -358,7 +349,7 @@ public final class StreamRecorder implements Runnable {
         if (total > 0 && have >= total) return;
         long lastOk = System.currentTimeMillis(), lastCheck = 0;
         byte[] buf = new byte[1 << 16];
-        Drive drive = new Drive(file, have);
+        Drive drive = new Drive(file, have, limit);
         clean = true;
         Pace pace = new Pace();
         IOException why = null;
@@ -438,7 +429,7 @@ public final class StreamRecorder implements Runnable {
                 if (n < 0) throw new IOException("Connexion coupée");
                 got += n;
             }
-            try (RandomAccessFile f = new RandomAccessFile(file, "r")) {
+            try (Pieces.Reader f = new Pieces.Reader(file)) {
                 f.seek(start);
                 f.readFully(here);
             } catch (IOException e) { throw new DiskException(e); }
@@ -664,7 +655,7 @@ public final class StreamRecorder implements Runnable {
             }
             if (keep == 0) return false;
             ext = file.substring(file.lastIndexOf('.') + 1);
-            out = new Drive(new File(dir, file), offset);
+            out = new Drive(new File(dir, file), offset, -1);
             list = new FileOutputStream(index, true);
             list.getChannel().truncate(keep);
             list.getChannel().position(keep);
@@ -771,7 +762,7 @@ public final class StreamRecorder implements Runnable {
         void open() throws IOException {
             if (out != null) out.close();
             file = String.format(Locale.ROOT, "%s-%03d.%s", name, ++part, ext);
-            out = new Drive(new File(dir, file), 0);
+            out = new Drive(new File(dir, file), 0, -1);
             syncs = 0;
             offset = 0;
             mapId = "";

@@ -63,6 +63,17 @@ final class Places {
         return l;
     }
 
+    /** Largest file for this folder, or 0: see Pieces.limit(). Reads a system file. */
+    static long limit(File dir) {
+        String path = dir.getPath();
+        if (!path.startsWith("/storage/") || path.startsWith("/storage/emulated/") || path.startsWith("/storage/self/")) return 0;
+        List<String> mounts = new ArrayList<>();
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader("/proc/self/mounts"))) {
+            for (String l; (l = r.readLine()) != null;) mounts.add(l);
+        } catch (IOException e) { /* unknown drive */ }
+        return fr.moniptv.core.Pieces.limit(path.split("/")[2], mounts);
+    }
+
     private static File root(StorageVolume v) {
         if (Build.VERSION.SDK_INT >= 30) return v.getDirectory();
         try { return new File((String) v.getClass().getMethod("getPath").invoke(v)); } catch (ReflectiveOperationException | RuntimeException e) { return null; }

@@ -122,6 +122,7 @@ final class TvLink {
 
         @Override public void accepted(String phone, String name, String token) { prefs().edit().putString("phone:" + phone, token + " " + name).apply(); }
         @Override public File folder() { return Recording.target(App.me); }
+        @Override public long limit(File dir) { return Places.limit(dir); }
         @Override public void started(String title, String from) { App.UI.post(() -> toast(from + " envoie « " + title + " »")); }
 
         @Override public void received(Receiver.Received f) throws IOException {

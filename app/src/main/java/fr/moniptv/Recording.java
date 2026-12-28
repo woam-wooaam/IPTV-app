@@ -3,6 +3,7 @@ package fr.moniptv;
 import android.content.Context;
 import android.net.Uri;
 import fr.moniptv.core.Disk;
+import fr.moniptv.core.Pieces;
 import fr.moniptv.core.Unfinished;
 import java.io.File;
 import java.io.FileInputStream;
@@ -159,25 +160,27 @@ public final class Recording {
         try {
             if (to.getUsableSpace() < total + 100_000_000) throw new IOException("Pas assez de place sur ce support");
             byte[] b = new byte[1 << 17];
+            long limit = Places.limit(to);
             for (File f : files) {
+                if (Pieces.isNext(f)) continue; // goes with the first one: cut again, or put together, as the new drive needs
+                File copy = new File(target, f.getName());
                 long pending = 0;
-                try (InputStream in = new FileInputStream(f); FileOutputStream out = new FileOutputStream(new File(target, f.getName()))) {
+                try (Pieces.Reader in = new Pieces.Reader(f); Pieces.Writer out = new Pieces.Writer(copy, 0, limit)) {
                     int n;
-                    while ((n = in.read(b)) > 0) {
+                    while ((n = in.read(b, 0, b.length)) > 0) {
                         if (p.cancelled()) throw new IOException("Déplacement annulé");
                         out.write(b, 0, n);
                         done += n;
-                        if ((pending += n) > 16_000_000) { Disk.sync(out); pending = 0; p.on((int) (done * 100 / Math.max(1, total))); }
+                        if ((pending += n) > 16_000_000) { out.sync(); pending = 0; p.on((int) (done * 100 / Math.max(1, total))); }
                     }
-                    Disk.sync(out);
                 }
-                if (new File(target, f.getName()).length() != f.length()) throw new IOException("Copie incomplète");
+                if (Pieces.length(copy) != Pieces.length(f)) throw new IOException("Copie incomplète");
             }
         } catch (IOException e) {
             File[] l = target.listFiles();
             if (l != null) for (File f : l) f.delete();
             target.delete();
-            throw e.getMessage() != null && e.getMessage().contains("EFBIG") ? new IOException("Fichier trop gros pour ce support : formate-le en exFAT (FAT32 s'arrête à 4 Go)") : e;
+            throw e;
         }
         delete();
         dir = target;

@@ -128,3 +128,4 @@ V android/content/pm/PackageInfo signingInfo Landroid/content/pm/SigningInfo;
 M android/os/storage/StorageManager getStorageVolumes ()Ljava/util/List;
 S android/os/Environment isExternalStorageManager ()Z
 M android/app/ActivityManager getHistoricalProcessExitReasons (Ljava/lang/String;II)Ljava/util/List;
+M android/os/storage/StorageManager openProxyFileDescriptor (ILandroid/os/ProxyFileDescriptorCallback;Landroid/os/Handler;)Landroid/os/ParcelFileDescriptor;

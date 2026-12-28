@@ -1,2 +1,4 @@
+- Films de plus de 4 Go sur clé ou disque FAT32 : découpés automatiquement, lus comme un seul fichier (« sync failed », « I/O error », « File too large »)
+- Un film bloqué par cette erreur peut être repris
 - Correction du plantage des vidéos sur Shield et Android 11 ou plus ancien : cause trouvée
 - Le lecteur complet (son, sous-titres, qualité, favoris) revient sur ces appareils

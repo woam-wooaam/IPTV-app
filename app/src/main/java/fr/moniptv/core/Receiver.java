@@ -2,7 +2,6 @@ package fr.moniptv.core;
 
 import java.io.BufferedInputStream;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -43,6 +42,8 @@ public final class Receiver {
         void accepted(String phone, String name, String token);
         /** Folder of the recordings. */
         File folder();
+        /** See Pieces.limit(). */
+        default long limit(File dir) { return 0; }
         void started(String title, String from);
         /** Moves the file to its place. Runs on the network thread. */
         void received(Received r) throws IOException;
@@ -213,13 +214,13 @@ public final class Receiver {
                 clean(waiting);
                 File dir = new File(waiting, id), f = new File(dir, "video-000." + ext);
                 if (!dir.isDirectory() && !dir.mkdirs()) { Link.write(out, Link.message("state", "error", "message", "La TV ne peut pas écrire sur son stockage")); return; }
-                if (f.length() > size) f.delete();
-                long have = f.length();
+                if (Pieces.length(f) > size) Pieces.delete(f);
+                long have = Pieces.length(f);
                 if (dir.getUsableSpace() < size - have + MARGIN) { Link.write(out, Link.message("state", "error", "message", "Pas assez de place sur la TV : il faut " + Text.size(size - have + MARGIN))); return; }
                 String title = text(o, "title", 200);
                 if (have == 0) host.started(title, text(o, "from", 40));
                 Link.write(out, Link.message("state", "go", "offset", have));
-                String problem = store(in, f, have, size);
+                String problem = store(in, f, have, size, host.limit(dir));
                 if (problem != null) { Link.write(out, Link.message("state", "error", "message", problem)); return; }
                 Received r = new Received();
                 r.dir = dir;
@@ -239,18 +240,18 @@ public final class Receiver {
     }
 
     /** Null when everything arrived. Throws when the connection broke: the part received stays for later. */
-    private static String store(InputStream in, File f, long have, long size) throws IOException {
+    private static String store(InputStream in, File f, long have, long size, long limit) throws IOException {
         byte[] b = new byte[1 << 16];
         long pending = 0;
-        try (FileOutputStream out = new FileOutputStream(f, true)) {
+        try (Pieces.Writer out = new Pieces.Writer(f, have, limit)) {
             while (have < size) {
                 int n = in.read(b, 0, (int) Math.min(b.length, size - have));
                 if (n < 0) throw new IOException("Connexion coupée");
                 try {
                     out.write(b, 0, n);
-                    if ((pending += n) >= 8_000_000) { Disk.sync(out); pending = 0; }
+                    if ((pending += n) >= 8_000_000) { out.sync(); pending = 0; }
                 } catch (IOException e) {
-                    return size > 4_000_000_000L && have > 4_000_000_000L ? "Le support de la TV est en FAT32, limité à 4 Go par fichier : formate-le en exFAT" : "Écriture impossible sur la TV";
+                    return "Écriture impossible sur la TV";
                 }
                 have += n;
             }

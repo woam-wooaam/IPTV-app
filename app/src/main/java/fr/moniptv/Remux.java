@@ -2,6 +2,7 @@ package fr.moniptv;
 
 import android.net.Uri;
 import com.google.android.exoplayer2.ext.ffmpeg.FfmpegLibrary;
+import fr.moniptv.core.Pieces;
 import java.io.File;
 import java.io.IOException;
 import java.util.List;
@@ -22,7 +23,7 @@ final class Remux {
     /** True when the recording already is a single ordinary file. */
     static boolean ready(Recording r) {
         List<File> v = r.parts("video");
-        return v.size() == 1 && r.parts("audio").isEmpty() && !v.get(0).getName().endsWith(".ts") && !v.get(0).getName().endsWith(".aac");
+        return !v.isEmpty() && v.size() == Pieces.of(v.get(0)).size() && r.parts("audio").isEmpty() && !v.get(0).getName().endsWith(".ts") && !v.get(0).getName().endsWith(".aac");
     }
 
     /** One conversion at a time: it keeps the drive busy. */
@@ -32,6 +33,8 @@ final class Remux {
         if (ready(r) && !r.paused()) return video.get(0);
         if (RecordService.isActive(r.dir)) throw new IOException("Enregistrement encore en cours");
         if (r.paused()) throw new IOException("Téléchargement incomplet : termine-le d'abord");
+        // Several pieces without an index are one file that was cut: FFmpeg would only see the first.
+        if (video.size() > 1 && !new File(r.dir, "index.m3u8").exists()) throw new IOException("Conversion impossible : fichier découpé pour ce stockage. Déplace-le d'abord vers un autre stockage, ou prends l'original");
         Uri before = r.playUri();
         if (before != null && before.toString().equals(PlayerActivity.playing)) throw new IOException("Enregistrement en cours de lecture : arrête-la d'abord");
         if (!FfmpegLibrary.isAvailable()) throw new IOException("Conversion indisponible sur cet appareil");

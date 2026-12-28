@@ -111,6 +111,36 @@ public class ResumeTest {
                 && v.split("#EXTINF").length == PIECES + 1 && v.split("ENDLIST").length == 2 && v.endsWith("#EXT-X-ENDLIST\n") && !v.contains("DISCONTINUITY") && a.split("#EXTINF").length == PIECES + 1;
     }
 
+    static byte[] joined(File first) throws IOException {
+        try (Pieces.Reader in = new Pieces.Reader(first)) {
+            byte[] b = new byte[(int) in.length()];
+            in.readFully(b);
+            return b;
+        }
+    }
+
+    static void pieces() throws Exception {
+        List<String> m = Arrays.asList("/dev/fuse /storage/1234-ABCD fuse rw 0 0", "/dev/block/vold/public:8,1 /mnt/media_rw/1234-ABCD vfat rw 0 0", "/dev/block/vold/public:8,2 /mnt/media_rw/9999-0000 exfat rw 0 0");
+        check("genre de support", Pieces.limit("1234-ABCD", m) == Pieces.SAFE && Pieces.limit("9999-0000", m) == 0 && Pieces.limit("7777-7777", m) == Pieces.SAFE && Pieces.limit("01D9A2B3C4D5E6F7", m) == 0);
+        File f = new File(dir(), "video-001.mkv");
+        f.getParentFile().mkdirs();
+        try (Pieces.Writer w = new Pieces.Writer(f, 0, 100_000)) { for (int i = 0; i < 3_000_000; i += 7000) w.write(film, i, Math.min(7000, 3_000_000 - i)); }
+        try (Pieces.Reader in = new Pieces.Reader(f)) {
+            Random x = new Random(3);
+            boolean same = in.length() == film.length;
+            for (int i = 0; i < 500; i++) {
+                int at = x.nextInt(film.length), n = Math.min(x.nextInt(250_000) + 1, film.length - at);
+                byte[] b = new byte[n];
+                in.seek(at);
+                in.readFully(b);
+                same &= Arrays.equals(b, Arrays.copyOfRange(film, at, at + n));
+            }
+            in.seek(film.length);
+            check("lecture à travers les morceaux", same && in.read(new byte[9], 0, 9) == -1);
+        }
+        check("noms", Pieces.isNext(new File("video-001.mkv.002")) && !Pieces.isNext(new File("video-002.mkv")) && !Pieces.isNext(new File("info.properties")) && !Pieces.isNext(new File("compressed.mp4")));
+    }
+
     static File dir() { return new File(root, "d" + number++); }
 
     public static void main(String[] args) {
@@ -296,6 +326,46 @@ public class ResumeTest {
             check(path + " : stockage qui refuse la synchronisation", r.isComplete() && r.error() == null && !r.isDriveError() && whole(path, d));
         }
         Disk.refuses = false;
+
+        StreamRecorder r2;
+        // FAT32: no file of 4 GB. The sizes are smaller here.
+        for (String path : new String[] {"film.mp4", "film.ts"}) {
+            byte[] want = path.endsWith("mp4") ? mp4 : film;
+            r = recorder(path, d = dir(), 0);
+            r.limit(1_000_000);
+            r.run();
+            File one = new File(d, "video-001." + path.substring(5));
+            check(path + " : découpé", r.isComplete() && Pieces.of(one).size() >= 3 && one.length() <= 1_000_000 && Arrays.equals(want, joined(one)));
+
+            // Paused, killed inside the second piece: what is dropped reaches back into the first.
+            r = recorder(path, d = dir(), 2_000_000);
+            r.limit(1_000_000);
+            t = start(r);
+            reach(r, 1_300_000);
+            r.stop();
+            t.join(5000);
+            one = new File(d, "video-001." + path.substring(5));
+            check(path + " : deux morceaux", Pieces.of(one).size() == 2);
+            r2 = recorder(path, d, 0);
+            r2.limit(1_000_000);
+            r2.resume(note(r, false), r.bytes(), r.durationMs());
+            r2.run();
+            check(path + " : découpé, repris après un arrêt brutal", r2.isComplete() && Arrays.equals(want, joined(one)));
+
+            // Stuck at the limit with an earlier version, in a single file that is already too long.
+            r = recorder(path, d = dir(), 2_000_000);
+            t = start(r);
+            reach(r, 1_900_000);
+            r.stop();
+            t.join(5000);
+            one = new File(d, "video-001." + path.substring(5));
+            r2 = recorder(path, d, 0);
+            r2.limit(1_000_000);
+            r2.resume(note(r, false), r.bytes(), r.durationMs());
+            r2.run();
+            check(path + " : film bloqué à la limite, repris", r2.isComplete() && Pieces.of(one).size() > 1 && one.length() > 1_000_000 && Arrays.equals(want, joined(one)));
+        }
+        pieces();
 
         // No answer for good.
         StreamRecorder.waitMs = 600;

@@ -6,7 +6,6 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.RandomAccessFile;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -173,7 +172,7 @@ public final class ShareServer {
 
     /** With ranges, so that an interrupted download can go on. */
     private void send(OutputStream out, Content c, String range, boolean head) throws IOException {
-        long size = c.file.length(), from = 0, to = size - 1;
+        long size = Pieces.length(c.file), from = 0, to = size - 1;
         boolean part = false;
         if (range != null && range.matches("bytes=(\\d+-\\d*|-\\d+)")) {
             String r = range.substring(6);
@@ -192,7 +191,7 @@ public final class ShareServer {
                 + "Content-Disposition: attachment; filename=\"" + Text.fold(c.name).replaceAll("[^a-z0-9 ._-]", "_") + "\"; filename*=UTF-8''" + name + "\r\n" + SAFE).getBytes(StandardCharsets.UTF_8));
         if (!head) {
             downloads.incrementAndGet();
-            try (RandomAccessFile f = new RandomAccessFile(c.file, "r")) {
+            try (Pieces.Reader f = new Pieces.Reader(c.file)) {
                 f.seek(from);
                 byte[] b = new byte[1 << 16];
                 long left = to - from + 1;

@@ -223,6 +223,7 @@ public final class RecordService extends Service {
             j.note = u;
             j.recorder = new StreamRecorder(u.url, u.userAgent, u.referrer, u.auth, r.dir, u.maxMs, Quality::recordingSpeed, u.maxHeight);
             j.recorder.resume(u, r.bytes, r.durationMs);
+            j.recorder.limit(Places.limit(r.dir));
             boolean clean = u.clean;
             u.clean = false;
             u.auto = true;
@@ -487,6 +488,7 @@ public final class RecordService extends Service {
         j.note.maxMs = minutes * 60000L;
         j.note.maxHeight = Quality.recordingHeight();
         j.recorder = new StreamRecorder(ch.url, ch.userAgent, ch.referrer, ch.auth, r.dir, j.note.maxMs, Quality::recordingSpeed, j.note.maxHeight);
+        j.recorder.limit(Places.limit(r.dir));
         String problem = launch(c, j);
         if (problem != null) {
             r.delete();

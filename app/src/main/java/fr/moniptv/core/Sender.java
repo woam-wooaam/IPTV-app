@@ -5,7 +5,6 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.RandomAccessFile;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.Inet4Address;
@@ -184,7 +183,7 @@ public final class Sender {
 
     /** Tries again after a cut, from where the TV stopped. */
     public void send(Item i, Progress p) throws IOException {
-        long size = i.file.length(), best = -1;
+        long size = Pieces.length(i.file), best = -1;
         int failures = 0;
         while (true) {
             long[] at = {0};
@@ -203,7 +202,7 @@ public final class Sender {
     }
 
     private void once(Item i, long size, long[] at, Progress p) throws IOException {
-        try (Socket s = connect(); RandomAccessFile f = new RandomAccessFile(i.file, "r")) {
+        try (Socket s = connect(); Pieces.Reader f = new Pieces.Reader(i.file)) {
             String n = i.file.getName();
             InputStream in = new BufferedInputStream(s.getInputStream());
             OutputStream out = s.getOutputStream();

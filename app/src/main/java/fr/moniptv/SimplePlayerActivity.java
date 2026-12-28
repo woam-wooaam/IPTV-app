@@ -152,7 +152,13 @@ public final class SimplePlayerActivity extends Activity {
         } catch (MalformedURLException e) { /* a local file */ }
         PlayerActivity.playing = channel.url;
         App.step("ouverture avec le lecteur Android");
-        video.setVideoURI(Uri.parse(channel.url), h);
+        Uri u = Uri.parse(channel.url);
+        if (channel.url.startsWith("file:")) {
+            java.io.File f = new java.io.File(String.valueOf(u.getPath()));
+            Recording r = fr.moniptv.core.Pieces.of(f).size() > 1 ? Recording.read(f.getParentFile()) : null;
+            if (r != null) u = ShareProvider.uri(r, f); // puts the pieces together
+        }
+        video.setVideoURI(u, h);
         video.requestFocus();
     }
 

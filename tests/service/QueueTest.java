@@ -300,6 +300,27 @@ public class QueueTest {
         refuses.setBoolean(null, false);
         clean();
 
+        // A drive that only takes small files, then a move to a good one and back.
+        Places.limit = 250_000;
+        RecordService.download(season("E1"), Places.dir);
+        wait("démarré", () -> { RecordService.Job j = RecordService.byUrl(base + "E1.mp4"); return j != null && j.bytes() > 300_000; });
+        App.UI.post(RecordService::pauseAll);
+        wait("arrêt", QueueTest::quiet);
+        App.UI.post(RecordService::resumeQueue);
+        wait("film découpé pour un petit support", () -> count(Recording.DONE) == 1 && quiet() && get("E1").parts("video").size() == 3 && Pieces.length(get("E1").parts("video").get(0)) == film.length && get("E1").bytes == film.length);
+        Remux.Progress none = new Remux.Progress() { public void on(int p) { } public boolean cancelled() { return false; } };
+        File elsewhere = new File(a[0], "autre");
+        elsewhere.mkdirs();
+        Recording cutUp = get("E1");
+        Places.limit = 0;
+        cutUp.move(elsewhere, none);
+        wait("déplacé vers un bon support : un seul fichier", () -> whole(cutUp) && cutUp.parts("video").size() == 1 && Recording.all(App.me).isEmpty());
+        Places.limit = 250_000;
+        cutUp.move(Places.dir, none);
+        wait("et retour : découpé", () -> { byte[] b = new byte[film.length]; try (Pieces.Reader in = new Pieces.Reader(cutUp.parts("video").get(0))) { in.readFully(b); } return cutUp.parts("video").size() > 1 && cutUp.parts("video").get(0).length() <= 250_000 && Arrays.equals(film, b); });
+        Places.limit = 0;
+        clean();
+
         // New addresses.
         RecordService.download(season("E1", "E2"), Places.dir);
         wait("démarré", () -> { RecordService.Job j = RecordService.byUrl(base + "E1.mp4"); return j != null && j.bytes() > 100_000; });

@@ -238,7 +238,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
         App.step("ouverture " + (kind == HLS ? "HLS" : kind == DASH ? "DASH" : "fichier") + (surface instanceof TextureView ? ", affichage de secours" : ""));
         AuthHttpDataSource.Factory http = new AuthHttpDataSource.Factory(channel.userAgent != null ? channel.userAgent : Http.USER_AGENT, channel.auth);
         if (channel.referrer != null) http.getDefaultRequestProperties().set("Referer", channel.referrer);
-        DataSource.Factory data = new DefaultDataSourceFactory(this, null, http);
+        DataSource.Factory plain = new DefaultDataSourceFactory(this, null, http), data = () -> new PiecesDataSource(plain.createDataSource());
         Uri uri = Uri.parse(channel.url);
         MediaSource source;
         // Fail fast: the retries of this class explain themselves on screen.

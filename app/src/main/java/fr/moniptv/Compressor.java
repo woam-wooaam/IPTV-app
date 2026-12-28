@@ -57,6 +57,7 @@ final class Compressor {
     /** Reads what the file is and what this device can do with it. bytes: size of the whole recording. */
     static Source look(File in, long bytes) throws IOException {
         if (!FfmpegLibrary.isAvailable()) throw new IOException("Compression indisponible sur cet appareil");
+        if (fr.moniptv.core.Pieces.of(in).size() > 1) throw new IOException("Fichier découpé pour ce stockage : déplace-le d'abord vers un autre (appui long, « Déplacer »), puis compresse-le");
         long[] v = new long[12];
         int r = probe(in.getPath(), v);
         if (r < 0) throw new IOException("Vidéo illisible (code " + r + ")");

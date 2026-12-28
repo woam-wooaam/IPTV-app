@@ -53,7 +53,7 @@ final class Players {
         Recording r = path == null ? null : Recording.read(new File(path).getParentFile());
         List<File> parts = r == null ? new ArrayList<File>() : r.parts("video");
         if (parts.isEmpty()) { Toast.makeText(App.me, "Enregistrement introuvable", Toast.LENGTH_LONG).show(); return; }
-        if (parts.size() == 1 && r.parts("audio").isEmpty()) {
+        if (parts.size() == fr.moniptv.core.Pieces.of(parts.get(0)).size() && r.parts("audio").isEmpty()) {
             launch(a, c, ShareProvider.uri(r, parts.get(0)), Exporter.mime(parts.get(0).getName()), next, restart, opened);
             return;
         }
