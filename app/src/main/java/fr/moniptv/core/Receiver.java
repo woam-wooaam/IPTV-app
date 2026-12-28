@@ -248,7 +248,7 @@ public final class Receiver {
                 if (n < 0) throw new IOException("Connexion coupée");
                 try {
                     out.write(b, 0, n);
-                    if ((pending += n) >= 8_000_000) { out.getFD().sync(); pending = 0; }
+                    if ((pending += n) >= 8_000_000) { Disk.sync(out); pending = 0; }
                 } catch (IOException e) {
                     return size > 4_000_000_000L && have > 4_000_000_000L ? "Le support de la TV est en FAT32, limité à 4 Go par fichier : formate-le en exFAT" : "Écriture impossible sur la TV";
                 }

@@ -62,7 +62,7 @@ public final class Unfinished extends Moved.Item {
         File tmp = new File(f.getPath() + ".tmp");
         try (FileOutputStream o = new FileOutputStream(tmp)) {
             p.store(o, null);
-            o.getFD().sync();
+            Disk.sync(o);
         }
         if (!tmp.renameTo(f)) throw new IOException("Écriture impossible");
     }

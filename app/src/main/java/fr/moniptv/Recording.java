@@ -2,6 +2,7 @@ package fr.moniptv;
 
 import android.content.Context;
 import android.net.Uri;
+import fr.moniptv.core.Disk;
 import fr.moniptv.core.Unfinished;
 import java.io.File;
 import java.io.FileInputStream;
@@ -61,7 +62,7 @@ public final class Recording {
         File to = new File(dir, "info.properties"), tmp = new File(dir, "info.tmp");
         try (FileOutputStream o = new FileOutputStream(tmp)) {
             p.store(o, null);
-            o.getFD().sync();
+            Disk.sync(o);
         }
         if (!tmp.renameTo(to)) {
             tmp.delete();
@@ -166,9 +167,9 @@ public final class Recording {
                         if (p.cancelled()) throw new IOException("Déplacement annulé");
                         out.write(b, 0, n);
                         done += n;
-                        if ((pending += n) > 16_000_000) { out.getFD().sync(); pending = 0; p.on((int) (done * 100 / Math.max(1, total))); }
+                        if ((pending += n) > 16_000_000) { Disk.sync(out); pending = 0; p.on((int) (done * 100 / Math.max(1, total))); }
                     }
-                    out.getFD().sync();
+                    Disk.sync(out);
                 }
                 if (new File(target, f.getName()).length() != f.length()) throw new IOException("Copie incomplète");
             }

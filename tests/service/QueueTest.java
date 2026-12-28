@@ -291,6 +291,15 @@ public class QueueTest {
         wait("fiche abîmée : le téléchargement finit quand même", () -> { Recording r = Recording.read(only); return r != null && r.state.equals(Recording.DONE) && whole(r) && quiet(); });
         clean();
 
+        // A drive that refuses "sync", from the first file to the last.
+        Field refuses = Class.forName("fr.moniptv.core.Disk").getDeclaredField("refuses");
+        refuses.setAccessible(true);
+        refuses.setBoolean(null, true);
+        RecordService.download(season("E1", "E2"), Places.dir);
+        wait("stockage qui refuse la synchronisation : tout finit", () -> count(Recording.DONE) == 2 && quiet() && !RecordService.held());
+        refuses.setBoolean(null, false);
+        clean();
+
         // New addresses.
         RecordService.download(season("E1", "E2"), Places.dir);
         wait("démarré", () -> { RecordService.Job j = RecordService.byUrl(base + "E1.mp4"); return j != null && j.bytes() > 100_000; });

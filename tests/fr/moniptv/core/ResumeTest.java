@@ -288,6 +288,15 @@ public class ResumeTest {
         q.run();
         check("file : film en morceaux", q.isComplete() && whole("master.m3u8", d));
 
+        // A drive that refuses "sync": nothing is wrong with the file.
+        Disk.refuses = true;
+        for (String path : new String[] {"film.mp4", "master.m3u8"}) {
+            r = recorder(path, d = dir(), 0);
+            r.run();
+            check(path + " : stockage qui refuse la synchronisation", r.isComplete() && r.error() == null && !r.isDriveError() && whole(path, d));
+        }
+        Disk.refuses = false;
+
         // No answer for good.
         StreamRecorder.waitMs = 600;
         d = dir();

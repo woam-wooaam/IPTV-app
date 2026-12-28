@@ -1,3 +1,4 @@
+- Correction : « Écriture impossible : sync failed » à la fin des téléchargements sur certains stockages
 - Qualité d'enregistrement réglable à part (« Débit et qualité »)
 - « Compresser » un enregistrement terminé, sans toucher à l'original avant ton accord (expérimental)
 - Les films MKV peuvent aussi être convertis et compressés

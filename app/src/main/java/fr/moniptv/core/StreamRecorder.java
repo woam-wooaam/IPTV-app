@@ -235,11 +235,13 @@ public final class StreamRecorder implements Runnable {
     /** A file that is pushed to the drive regularly. */
     private static final class Drive {
         final FileOutputStream out;
-        private long pending;
+        private final File file;
+        private long pending, size;
         int syncs;
 
         /** Keeps the first bytes of a file that exists. */
         Drive(File f, long keep) throws DiskException {
+            file = f;
             try {
                 out = new FileOutputStream(f, keep > 0);
                 if (keep > 0) truncate(keep);
@@ -249,21 +251,23 @@ public final class StreamRecorder implements Runnable {
         void write(byte[] b, int n) throws DiskException {
             try {
                 out.write(b, 0, n);
-                if ((pending += n) >= SYNC_EVERY) { out.getFD().sync(); pending = 0; syncs++; }
+                size += n;
+                if ((pending += n) >= SYNC_EVERY) { Disk.sync(out); pending = 0; syncs++; }
             } catch (IOException e) { throw new DiskException(e); }
         }
 
-        void truncate(long size) throws DiskException {
+        void truncate(long to) throws DiskException {
             try {
-                out.getChannel().truncate(size);
-                out.getChannel().position(size);
+                out.getChannel().truncate(to);
+                out.getChannel().position(to);
+                size = to;
             } catch (IOException e) { throw new DiskException(e); }
         }
 
         void close() throws DiskException {
-            try {
-                try { out.getFD().sync(); } finally { out.close(); }
-            } catch (IOException e) { throw new DiskException(e); }
+            Disk.sync(out);
+            try { out.close(); } catch (IOException e) { throw new DiskException(e); }
+            if (file.length() != size) throw new DiskException("Écriture impossible : fichier incomplet sur ce stockage");
         }
     }
 
@@ -757,7 +761,7 @@ public final class StreamRecorder implements Runnable {
             b.append(String.format(Locale.ROOT, SEQ + "%d\n#EXTINF:%.5f,\n#EXT-X-BYTERANGE:%d@%d\n%s\n", s.seq, s.duration, size, offset, file));
             offset += size;
             line(b.toString());
-            if (out.syncs != syncs) { syncs = out.syncs; list.getFD().sync(); }
+            if (out.syncs != syncs) { syncs = out.syncs; Disk.sync(list); }
             cut = false;
             recorded += s.duration;
             if (main) mediaMs = (long) (recorded * 1000);
