@@ -12,7 +12,9 @@ import android.view.View;
 import android.widget.ImageView;
 import fr.moniptv.core.Auth;
 import fr.moniptv.core.Channel;
+import fr.moniptv.core.DiskCache;
 import fr.moniptv.core.Http;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -40,7 +42,27 @@ final class Images {
     private static final Set<String> BROKEN = Collections.synchronizedSet(new HashSet<String>());
     private static final ThreadPoolExecutor POOL = new ThreadPoolExecutor(4, 4, 30, TimeUnit.SECONDS, new LinkedBlockingDeque<Runnable>());
 
+    private static final long DEFAULT_LIMIT = 300;
+    private static final DiskCache DISK = new DiskCache(limit() * 1_000_000, cache(), new File(App.me.getFilesDir(), "frames"));
+
     private Images() {}
+
+    /** Megabytes allowed for downloaded pictures and pictures taken while playing. */
+    static long limit() { return App.me.library.prefs().getLong("imageLimit", DEFAULT_LIMIT); }
+
+    /** The three below use the disk: call them off the main thread. */
+    static void setLimit(long megabytes) {
+        App.me.library.prefs().edit().putLong("imageLimit", megabytes).apply();
+        DISK.setLimit(megabytes * 1_000_000);
+    }
+
+    static long used() { return DISK.used(); }
+
+    static void clear() {
+        MEMORY.evictAll();
+        BROKEN.clear();
+        DISK.clear();
+    }
 
     static void load(ImageView v, View placeholder, Channel c) {
         String frame = frameFile(c.episodes == null ? c.url : c.episodes.get(0).url).getPath();
@@ -97,7 +119,11 @@ final class Images {
 
     private static Bitmap read(String s, Auth auth) {
         try {
-            if (s.startsWith(FRAME)) return decode(new File(s.substring(FRAME.length())));
+            if (s.startsWith(FRAME)) {
+                File f = new File(s.substring(FRAME.length()));
+                if (f.exists()) DiskCache.touch(f);
+                return decode(f);
+            }
             if (s.startsWith(RECORDING)) return recording(new File(s.substring(RECORDING.length())));
             if (BROKEN.contains(s)) return null;
             Bitmap b = fetch(s, auth);
@@ -131,11 +157,30 @@ final class Images {
             HttpURLConnection c = new Http(url.contains("wikimedia.org/") ? Http.CONTACT_AGENT : null, null, auth).open(url, -1, -1);
             byte[] d;
             try (InputStream in = c.getInputStream()) { d = Http.readAll(in, 6_000_000); } finally { c.disconnect(); }
-            write(f, d);
-        }
+            write(f, shrink(d));
+            DISK.added(f);
+        } else DiskCache.touch(f);
         Bitmap b = decode(f);
         if (b == null) f.delete();
         return b;
+    }
+
+    /** Posters are often far larger than they are shown: keep a small version. */
+    private static byte[] shrink(byte[] d) {
+        if (d.length < 150_000) return d;
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(d, 0, d.length, o);
+        int side = Math.max(o.outWidth, o.outHeight), s = 1;
+        if (side <= 0) return d;
+        while (side / (s * 2) >= MAX_PX) s *= 2;
+        o = new BitmapFactory.Options();
+        o.inSampleSize = s;
+        Bitmap b = BitmapFactory.decodeByteArray(d, 0, d.length, o);
+        if (b == null) return d;
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        b.compress(Bitmap.CompressFormat.WEBP, 85, out); // WebP keeps the transparency of logos
+        return out.size() > 0 && out.size() < d.length ? out.toByteArray() : d;
     }
 
     private static void write(File f, byte[] d) throws IOException {
@@ -188,7 +233,9 @@ final class Images {
         f.getParentFile().mkdirs();
         File tmp = new File(f.getPath() + ".tmp");
         try (OutputStream o = new FileOutputStream(tmp)) { b.compress(Bitmap.CompressFormat.JPEG, 85, o); } catch (IOException e) { tmp.delete(); return false; }
-        return tmp.renameTo(f);
+        if (!tmp.renameTo(f)) return false;
+        if (f.getParentFile().getName().equals("frames")) DISK.added(f); // thumbnails of recordings belong to the recording
+        return true;
     }
 
     private static Bitmap recording(File dir) {
@@ -216,13 +263,5 @@ final class Images {
             try { m.release(); } catch (Exception ignored) { }
         }
         return null;
-    }
-
-    /** Forgets downloaded pictures so that they are fetched again. */
-    static void reset() {
-        MEMORY.evictAll();
-        BROKEN.clear();
-        File[] l = cache().listFiles();
-        if (l != null) for (File f : l) f.delete();
     }
 }

@@ -1,4 +1,2 @@
-- Fiche pour chaque film et série : résumé, affiche, casting, bande-annonce, épisodes rangés par saison
-- Son : décodeurs Dolby AC3, E-AC3, TrueHD, DTS et MPEG intégrés
-- Vignettes : logos manquants retrouvés, affiches pour films et séries, image pour chaque enregistrement
-- Mises à jour proposées dans l'application
+- Cache d'images limité à 300 Mo, réglable à 100 Mo ou 1 Go, avec sa taille affichée et un bouton pour le vider
+- Grandes affiches réduites avant d'être gardées

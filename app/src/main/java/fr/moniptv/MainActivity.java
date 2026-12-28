@@ -658,15 +658,38 @@ public final class MainActivity extends Activity {
         m.add("Actualiser les vignettes", () -> {
             toast("Recherche des vignettes…");
             App.IO.execute(() -> {
-                Images.reset();
+                Images.clear();
                 App.UI.post(() -> { refresh(); lib.findLogos(true); });
             });
         });
+        m.add("Cache des images", this::imageCache);
         m.add("Fiches films et séries (clé TMDB)", () -> DetailActivity.askKey(this, () -> { }));
         m.add("Stockage des enregistrements", this::storage);
         m.add("Rechercher une mise à jour (version " + Updater.installed(this).versionName + ")", () -> Updater.check(this, true));
         m.show();
     }
+
+    private void imageCache() {
+        App.IO.execute(() -> {
+            long used = Images.used();
+            App.UI.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                Ui.Menu m = new Ui.Menu(this, "Cache des images : " + Text.size(used));
+                for (long mb : new long[] {100, 300, 1000}) m.add((mb == Images.limit() ? "✓  " : "") + "Limite " + Text.size(mb * 1_000_000), () -> App.IO.execute(() -> {
+                    Images.setLimit(mb);
+                    say("Limite enregistrée. Cache : " + Text.size(Images.used()));
+                }));
+                m.add("Vider maintenant", () -> App.IO.execute(() -> {
+                    Images.clear();
+                    say("Cache vidé");
+                    App.UI.post(this::refresh);
+                }));
+                m.show();
+            });
+        });
+    }
+
+    private void say(String s) { App.UI.post(() -> toast(s)); }
 
     private void playlist(Library.Playlist p) {
         Ui.Menu m = new Ui.Menu(this, p.name);
