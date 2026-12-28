@@ -15,8 +15,8 @@ import java.nio.charset.StandardCharsets;
 final class NativeGuard {
     static final String SOUND = "sound", PICTURE = "picture", SURFACE = "surface", ENGINE = "engine";
 
-    /** Crashes seen by older versions no longer count. */
-    private static final int SINCE = 12;
+    /** Crashes seen by older versions no longer count: all came from calls that tools/Delambda.java now corrects. */
+    private static final int SINCE = 25;
 
     private NativeGuard() {}
 

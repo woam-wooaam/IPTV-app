@@ -1,11 +1,17 @@
 import java.io.*; import java.nio.file.*; import java.util.*; import java.util.stream.*;
 import org.objectweb.asm.*;
-/** Rewrites invokedynamic lambdas into plain classes so the app runs on Android 7 (API 24). */
+/**
+ * Rewrites invokedynamic lambdas into plain classes so the app runs on Android 7 (API 24).
+ *
+ * Also calls the methods of Object on Object. Since Java 18, javac writes x.equals(y) as a call to the interface when x has an interface type.
+ * Android 11 and earlier do not look there for methods of Object: they run whatever method stands at that number, and the app crashes far away.
+ */
 public class Delambda implements Opcodes {
-  static int count;
+  static int count, objects;
+  static final Set<String> OBJECT=new HashSet<>(Arrays.asList("equals(Ljava/lang/Object;)Z","hashCode()I","toString()Ljava/lang/String;","getClass()Ljava/lang/Class;","notify()V","notifyAll()V","wait()V","wait(J)V","wait(JI)V"));
   public static void main(String[] a) throws Exception {
     Path in=Paths.get(a[0]); List<Path> fs; try(Stream<Path> s=Files.walk(in)){fs=s.filter(p->p.toString().endsWith(".class")).collect(Collectors.toList());}
-    for(Path f:fs){ byte[] b=Files.readAllBytes(f); ClassReader r=new ClassReader(b); String[] self={null}; int[] n={0}; int[] acc={0}; Set<String> opened=new HashSet<>();
+    for(Path f:fs){ byte[] b=Files.readAllBytes(f); ClassReader r=new ClassReader(b); String[] self={null}; boolean[] changed={false}; int[] n={0}; int[] acc={0}; Set<String> opened=new HashSet<>();
       // Private methods of this class that a lambda or method reference calls: they must become visible to the generated class.
       Set<String> open=new HashSet<>();
       r.accept(new ClassVisitor(ASM9){ String me; public void visit(int v,int ac,String nm,String s,String su,String[] i){me=nm;}
@@ -18,7 +24,9 @@ public class Delambda implements Opcodes {
           if(lam) opened.add(nm+d);
           if(lam){ ac&=~ACC_PRIVATE; if((acc[0]&ACC_INTERFACE)!=0) ac|=ACC_PUBLIC; else if((ac&ACC_STATIC)==0&&!nm.equals("<init>")) ac|=ACC_FINAL; }
           return new MethodVisitor(ASM9,super.visitMethod(ac,nm,d,s,ex)){
-            public void visitMethodInsn(int op,String o,String m,String de,boolean itf){ if(op==INVOKESPECIAL&&o.equals(self[0])&&!m.equals("<init>")&&open.contains(m+de)&&!itf) op=INVOKEVIRTUAL; super.visitMethodInsn(op,o,m,de,itf); }
+            public void visitMethodInsn(int op,String o,String m,String de,boolean itf){ if(op==INVOKESPECIAL&&o.equals(self[0])&&!m.equals("<init>")&&open.contains(m+de)&&!itf) op=INVOKEVIRTUAL;
+              if(op==INVOKEINTERFACE&&OBJECT.contains(m+de)){ op=INVOKEVIRTUAL; o="java/lang/Object"; itf=false; changed[0]=true; objects++; }
+              super.visitMethodInsn(op,o,m,de,itf); }
             public void visitInvokeDynamicInsn(String m,String de,Handle bsm,Object... ba){
               if(!bsm.getOwner().equals("java/lang/invoke/LambdaMetafactory")) throw new RuntimeException("indy "+bsm+" in "+self[0]);
               if(!bsm.getName().equals("metafactory")) throw new RuntimeException("altMetafactory in "+self[0]);
@@ -27,8 +35,14 @@ public class Delambda implements Opcodes {
               super.visitMethodInsn(INVOKESTATIC,cn,"make",de,false);
             } }; }
       },0);
-      if(n[0]>0) Files.write(f,w.toByteArray()); }
-    System.out.println("lambdas rewritten: "+count);
+      if(n[0]>0||changed[0]) Files.write(f,w.toByteArray()); }
+    System.out.println("lambdas rewritten: "+count+", calls to Object corrected: "+objects);
+    check(in);
+  }
+  /** Stops the build rather than letting such a call through. */
+  static void check(Path in) throws IOException { List<Path> fs; try(Stream<Path> s=Files.walk(in)){fs=s.filter(p->p.toString().endsWith(".class")).collect(Collectors.toList());}
+    for(Path f:fs) new ClassReader(Files.readAllBytes(f)).accept(new ClassVisitor(ASM9){ public MethodVisitor visitMethod(int ac,String nm,String d,String s,String[] ex){ return new MethodVisitor(ASM9){
+      public void visitMethodInsn(int op,String o,String m,String de,boolean itf){ if(op==INVOKEINTERFACE&&OBJECT.contains(m+de)) throw new RuntimeException("appel d'interface vers Object : "+f+" "+nm+" -> "+o+"."+m); } }; } },0);
   }
   static void gen(Path out,String cn,String m,String fac,Type sam,Handle h,Type inst,String host){ try{
     ClassWriter w=new ClassWriter(ClassWriter.COMPUTE_MAXS); String itf=Type.getReturnType(fac).getInternalName(); Type[] cap=Type.getArgumentTypes(fac);
@@ -49,7 +63,8 @@ public class Delambda implements Opcodes {
     Type[] st=sam.getArgumentTypes(), it=inst.getArgumentTypes(); s=1;
     for(int i=0;i<st.length;i++){v.visitVarInsn(st[i].getOpcode(ILOAD),s);s+=st[i].getSize(); conv(v,st[i],it[i],want.get(idx++));}
     int op=tag==H_INVOKESTATIC?INVOKESTATIC:tag==H_INVOKEINTERFACE?INVOKEINTERFACE:ctor?INVOKESPECIAL:INVOKEVIRTUAL;
-    v.visitMethodInsn(op,h.getOwner(),h.getName(),h.getDesc(),h.isInterface());
+    if(op==INVOKEINTERFACE&&OBJECT.contains(h.getName()+h.getDesc())) v.visitMethodInsn(INVOKEVIRTUAL,"java/lang/Object",h.getName(),h.getDesc(),false);
+    else v.visitMethodInsn(op,h.getOwner(),h.getName(),h.getDesc(),h.isInterface());
     Type rr=ctor?Type.getObjectType(h.getOwner()):Type.getReturnType(h.getDesc()), sr=sam.getReturnType();
     if(sr==Type.VOID_TYPE){ if(rr.getSize()==1)v.visitInsn(POP); else if(rr.getSize()==2)v.visitInsn(POP2); }
     else conv(v,rr,rr,sr);

@@ -1,5 +1,2 @@
-- Correction : « Écriture impossible : sync failed » à la fin des téléchargements sur certains stockages
-- Qualité d'enregistrement réglable à part (« Débit et qualité »)
-- « Compresser » un enregistrement terminé, sans toucher à l'original avant ton accord (expérimental)
-- Les films MKV peuvent aussi être convertis et compressés
-- Correction : une coupure de courant ne peut plus faire oublier un téléchargement en pause
+- Correction du plantage des vidéos sur Shield et Android 11 ou plus ancien : cause trouvée
+- Le lecteur complet (son, sous-titres, qualité, favoris) revient sur ces appareils

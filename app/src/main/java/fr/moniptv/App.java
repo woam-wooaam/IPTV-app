@@ -127,10 +127,11 @@ public final class App extends Application {
         return "Mon IPTV " + Updater.installed(this).versionName + ", " + Build.MODEL + ", API " + Build.VERSION.SDK_INT + "\nÉcran : " + doing + "\nRaison : " + why + (report.isEmpty() ? "" : "\n" + report.trim());
     }
 
-    /** The fallback display of versions 1.7.4 to 1.8.1 was not enough on this device: go to the other player at once. */
+    /** Up to version 1.15.1 the full player crashed on Android 11 and earlier. Whoever had to leave it for the simple one gets it back. */
     private void carryOver() {
-        if (NativeGuard.avoided(NativeGuard.PICTURE) && state().getInt("version", 0) <= 15 && !NativeGuard.avoided(NativeGuard.ENGINE))
-            state().edit().putInt(NativeGuard.ENGINE, Updater.installed(this).versionCode).commit();
+        int before = state().getInt("version", 0);
+        SharedPreferences p = getSharedPreferences("app", MODE_PRIVATE);
+        if (before > 0 && before < 25 && Players.ANDROID.equals(p.getString("engine", ""))) p.edit().remove("engine").commit();
     }
 
     /** Everything known about sudden ends, for a photo. Slow: off the main thread. */
