@@ -300,7 +300,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
     }
 
     private void tell(String s) {
-        String hint = RecordService.running() && !isLocal() ? "\nUn enregistrement est en cours : ton abonnement n'autorise peut-être qu'une connexion à la fois." : "";
+        String hint = RecordService.running() && !isLocal() ? "\nUn enregistrement est en cours : ton abonnement n'autorise peut-être qu'une connexion à la fois. Un film peut être mis en pause dans « Enregistrements »." : "";
         problem.setText(s + hint + "\n\n" + info());
         problem.setVisibility(View.VISIBLE);
     }
@@ -690,7 +690,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
     private void record() {
         if (isLocal()) return;
         RecordService.Job j = RecordService.byUrl(channel.url);
-        if (j != null) RecordService.stop(j); else MainActivity.record(this, channel);
+        if (j != null) MainActivity.stopOrPause(this, j); else MainActivity.record(this, channel);
         showControls(true);
     }
 

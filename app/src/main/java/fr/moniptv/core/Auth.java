@@ -25,6 +25,14 @@ public final class Auth {
         return host.equalsIgnoreCase(u.getHost()) && (!secure || u.getProtocol().equals("https")) ? header : null;
     }
 
+    String save() { return (secure ? "s " : "- ") + host + " " + header; }
+
+    /** Null for null or for something that save() did not write. */
+    static Auth read(String s) {
+        String[] p = s == null ? new String[0] : s.split(" ", 3);
+        return p.length == 3 ? new Auth(p[1], p[0].equals("s"), p[2]) : null;
+    }
+
     static String base64(byte[] b) {
         String a = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         StringBuilder s = new StringBuilder();

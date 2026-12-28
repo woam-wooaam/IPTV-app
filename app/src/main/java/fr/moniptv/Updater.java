@@ -123,7 +123,7 @@ public final class Updater extends BroadcastReceiver {
     }
 
     private static void start(Activity a, Release r) {
-        if (RecordService.running()) { toast(a, "Un enregistrement est en cours : installe la mise à jour quand il sera fini."); return; }
+        if (RecordService.running()) { toast(a, "Un enregistrement est en cours : mets-le en pause ou attends la fin pour installer la mise à jour."); return; }
         if (Build.VERSION.SDK_INT >= 26 && !a.getPackageManager().canRequestPackageInstalls()) {
             Ui.confirm(a, "Autorisation nécessaire", "Autorise Mon IPTV à installer des applications, puis relance la mise à jour depuis le menu des listes.", "Ouvrir les réglages", () -> {
                 try {

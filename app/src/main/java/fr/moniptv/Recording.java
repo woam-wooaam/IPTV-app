@@ -2,6 +2,7 @@ package fr.moniptv;
 
 import android.content.Context;
 import android.net.Uri;
+import fr.moniptv.core.Unfinished;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -19,10 +20,14 @@ import java.util.Properties;
 /** A recording on disk: one folder with the media and an info.properties file. */
 public final class Recording {
     public static final String RUNNING = "running", DONE = "done", FAILED = "failed";
+    /** A film that is not whole yet and can be taken up again: see note(). */
+    public static final String PAUSED = "paused";
 
     public File dir;
     public String title = "", logo = "", state = DONE, error = "";
     public long started, durationMs, bytes;
+    /** How much of the film is here, or -1. */
+    public int percent = -1;
 
     void save() throws IOException {
         Properties p = new Properties();
@@ -33,6 +38,7 @@ public final class Recording {
         p.setProperty("started", String.valueOf(started));
         p.setProperty("durationMs", String.valueOf(durationMs));
         p.setProperty("bytes", String.valueOf(bytes));
+        p.setProperty("percent", String.valueOf(percent));
         try (OutputStream o = new FileOutputStream(new File(dir, "info.properties"))) { p.store(o, null); }
     }
 
@@ -48,8 +54,11 @@ public final class Recording {
         r.started = number(p.getProperty("started"));
         r.durationMs = number(p.getProperty("durationMs"));
         r.bytes = number(p.getProperty("bytes"));
+        r.percent = (int) number(p.getProperty("percent", "-1"));
         return r;
     }
+
+    boolean paused() { return state.equals(PAUSED); }
 
     private static long number(String s) {
         try { return s == null ? 0 : Long.parseLong(s); } catch (NumberFormatException e) { return 0; }
@@ -130,8 +139,7 @@ public final class Recording {
             for (File d : dirs) {
                 Recording r = d.isDirectory() ? read(d) : null;
                 if (r == null) continue;
-                if (r.state.equals(RUNNING) && !RecordService.isActive(d)) r.repair();
-                l.add(r);
+                l.add(r.state.equals(RUNNING) ? RecordService.checked(r) : r);
             }
         }
         Collections.sort(l, (a, b) -> Long.compare(b.started, a.started));
@@ -139,7 +147,7 @@ public final class Recording {
     }
 
     /** The app or the device stopped during the recording: close the index so that it plays. */
-    private void repair() {
+    void repair() {
         for (String n : new String[] {"video.m3u8", "audio.m3u8"}) {
             File f = new File(dir, n);
             if (!f.exists()) continue;
@@ -158,7 +166,9 @@ public final class Recording {
         bytes = 0;
         for (File f : parts("video")) bytes += f.length();
         for (File f : parts("audio")) bytes += f.length();
-        state = bytes > 0 ? DONE : FAILED;
+        Unfinished u = Unfinished.read(RecordService.note(dir.getName()));
+        state = u != null ? PAUSED : bytes > 0 ? DONE : FAILED;
+        if (u != null && u.expected > 0) percent = (int) Math.min(100, bytes * 100 / u.expected);
         error = "Interrompu";
         try { save(); } catch (IOException ignored) { }
     }
@@ -180,6 +190,7 @@ public final class Recording {
     }
 
     public void delete() {
+        RecordService.forget(dir.getName());
         File[] fs = dir.listFiles();
         if (fs != null) for (File f : fs) f.delete();
         dir.delete();

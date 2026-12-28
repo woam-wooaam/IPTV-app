@@ -128,6 +128,7 @@ public final class MainActivity extends Activity {
         lib.listener = this::refresh;
         RecordService.LISTENERS.add(jobsChanged);
         refresh();
+        App.IO.execute(RecordService::resumeAll);
         App.UI.postDelayed(tick, 1000);
     }
 
@@ -560,7 +561,10 @@ public final class MainActivity extends Activity {
                 if (j != null) {
                     red = true;
                     mark = R.drawable.ic_record;
-                    sub = "En cours · " + (j.percent() >= 0 ? j.percent() + " %" : Text.clock(j.elapsedMs())) + " · " + Text.size(j.bytes());
+                    sub = j.about();
+                } else if (r.paused()) {
+                    mark = R.drawable.ic_pause;
+                    sub = (r.error.isEmpty() ? "En pause" : "Interrompu, à reprendre") + (r.percent >= 0 ? " · " + r.percent + " %" : "") + " · " + Text.size(r.bytes);
                 } else {
                     sub = new SimpleDateFormat("d MMM yyyy HH:mm", Locale.FRENCH).format(new Date(r.started));
                     if (r.durationMs > 0) sub += " · " + Text.clock(r.durationMs);
@@ -661,7 +665,7 @@ public final class MainActivity extends Activity {
 
     private void activate(int i) {
         if (section == RECORDINGS) {
-            if (i < recordings.size()) play(recordings.get(i));
+            if (i < recordings.size()) { if (recordings.get(i).paused()) menu(i); else play(recordings.get(i)); }
         } else if (i < shown.size()) {
             Channel c = shown.get(i);
             if (section == RESUME) resume(c, false); else if (c.type == Channel.LIVE) playNow(i); else page(c);
@@ -705,14 +709,28 @@ public final class MainActivity extends Activity {
             if (i >= recordings.size()) return;
             Recording r = recordings.get(i);
             RecordService.Job j = RecordService.job(r.dir);
-            Ui.Menu m = new Ui.Menu(this, r.title).add("Lire", () -> play(r));
-            if (j != null) m.add("Arrêter l'enregistrement", () -> RecordService.stop(j));
-            else m.add("Envoyer sur ma TV", () -> TvLink.send(this, Collections.singletonList(r))).add("Partager", () -> share(r)).add("Envoyer par Wi-Fi vers un téléphone ou un PC", this::wifi).add("Copier dans la galerie vidéo", () -> export(r))
-                    .add("Déplacer vers un autre stockage", () -> move(r)).add("Supprimer", () ->
-                    Ui.confirm(this, "Supprimer ?", "« " + r.title + " » sera effacé définitivement.", "Supprimer", () -> App.IO.execute(() -> {
-                        r.delete();
-                        App.UI.post(this::loadRecordings);
-                    })));
+            boolean paused = j == null && r.paused();
+            Ui.Menu m = new Ui.Menu(this, r.title);
+            if (paused) m.add("Reprendre le téléchargement", () -> RecordService.resume(r.dir.getName(), false));
+            m.add(paused ? "Lire le début déjà téléchargé" : "Lire", () -> play(r));
+            if (j != null) stopping(m, j);
+            else {
+                if (paused) m.add("Garder tel quel, sans la suite", () -> App.IO.execute(() -> {
+                    if (RecordService.isActive(r.dir)) return;
+                    r.state = Recording.DONE;
+                    r.error = "";
+                    try { r.save(); } catch (IOException e) { return; }
+                    RecordService.forget(r.dir.getName());
+                    App.UI.post(this::loadRecordings);
+                }));
+                else m.add("Envoyer sur ma TV", () -> TvLink.send(this, Collections.singletonList(r))).add("Partager", () -> share(r)).add("Envoyer par Wi-Fi vers un téléphone ou un PC", this::wifi).add("Copier dans la galerie vidéo", () -> export(r))
+                    .add("Déplacer vers un autre stockage", () -> move(r));
+                m.add("Supprimer", () -> Ui.confirm(this, "Supprimer ?", "« " + r.title + " » sera effacé définitivement.", "Supprimer", () -> App.IO.execute(() -> {
+                    if (RecordService.isActive(r.dir)) { say("Téléchargement en cours : mets-le d'abord en pause."); return; }
+                    r.delete();
+                    App.UI.post(this::loadRecordings);
+                })));
+            }
             m.show();
             return;
         }
@@ -738,10 +756,23 @@ public final class MainActivity extends Activity {
         }
         m.add("Lire", () -> playNow(i));
         m.add("Ouvrir avec une autre application", () -> Players.elsewhere(this, c));
-        if (j != null) m.add("Arrêter l'enregistrement", () -> RecordService.stop(j));
-        else m.add("Enregistrer", () -> record(this, c));
+        if (j != null) stopping(m, j);
+        else m.add(recordLabel(c), () -> record(this, c));
         m.add(lib.isFavorite(c) ? "Retirer des favoris" : "Ajouter aux favoris", () -> { lib.toggleFavorite(c); refresh(); });
         m.show();
+    }
+
+    static String recordLabel(Channel c) { return RecordService.isPaused(c.url) ? "Reprendre le téléchargement" : "Enregistrer"; }
+
+    /** Adds the ways to stop. A live stream has no pause: what is broadcast meanwhile would be lost. */
+    static Ui.Menu stopping(Ui.Menu m, RecordService.Job j) {
+        if (!j.canPause()) return m.add("Arrêter l'enregistrement", () -> RecordService.stop(j));
+        return m.add("Mettre en pause", () -> RecordService.pause(j)).add("Arrêter et garder le début", () -> RecordService.stop(j));
+    }
+
+    /** For the buttons that switch a recording on and off. */
+    static void stopOrPause(Activity a, RecordService.Job j) {
+        if (j.canPause()) stopping(new Ui.Menu(a, j.info.title), j).show(); else RecordService.stop(j);
     }
 
     /** Also used by the player. */
@@ -806,7 +837,7 @@ public final class MainActivity extends Activity {
     /** Several recordings at once. */
     private void chooseForTv() {
         List<Recording> l = new ArrayList<>();
-        for (Recording r : recordings) if (!RecordService.isActive(r.dir) && r.playUri() != null) l.add(r);
+        for (Recording r : recordings) if (!RecordService.isActive(r.dir) && !r.paused() && r.playUri() != null) l.add(r);
         if (l.isEmpty()) { toast("Aucun enregistrement terminé à envoyer."); return; }
         String[] names = new String[l.size()];
         boolean[] on = new boolean[l.size()];

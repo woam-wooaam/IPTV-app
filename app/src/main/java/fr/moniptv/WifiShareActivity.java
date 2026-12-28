@@ -128,7 +128,7 @@ public final class WifiShareActivity extends Activity implements ShareServer.Sou
     @Override public List<ShareServer.Item> items() {
         List<ShareServer.Item> l = new ArrayList<>();
         for (Recording r : Recording.all(getApplicationContext())) {
-            if (RecordService.isActive(r.dir) || r.parts("video").isEmpty()) continue;
+            if (RecordService.isActive(r.dir) || r.paused() || r.parts("video").isEmpty()) continue;
             ShareServer.Item i = new ShareServer.Item();
             i.id = r.dir.getName();
             i.title = r.title;

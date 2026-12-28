@@ -242,14 +242,14 @@ public final class DetailActivity extends Activity {
         favoriteButton.setText(on ? "Favori" : "Ajouter aux favoris");
         favoriteButton.setCompoundDrawables(Ui.icon(this, on ? R.drawable.ic_star : R.drawable.ic_star_border, on ? Ui.ACCENT : Ui.MUTED, 22), null, null, null);
         boolean running = RecordService.byUrl(content.url) != null;
-        recordButton.setText(running ? "Arrêter l'enregistrement" : "Enregistrer");
+        recordButton.setText(!running ? MainActivity.recordLabel(content) : RecordService.byUrl(content.url).canPause() ? "Pause ou arrêt du téléchargement" : "Arrêter l'enregistrement");
         recordButton.setCompoundDrawables(Ui.icon(this, running ? R.drawable.ic_stop : R.drawable.ic_record, Ui.REC, 22), null, null, null);
         if (series() && episodeList != null) showSeason();
     }
 
     private void record() {
         RecordService.Job j = RecordService.byUrl(content.url);
-        if (j != null) RecordService.stop(j); else MainActivity.record(this, content);
+        if (j != null) MainActivity.stopOrPause(this, j); else MainActivity.record(this, content);
     }
 
     private void footer(LinearLayout page) {
@@ -360,7 +360,7 @@ public final class DetailActivity extends Activity {
     private void menu(Channel c) {
         RecordService.Job j = RecordService.byUrl(c.url);
         Ui.Menu m = new Ui.Menu(this, c.name).add("Lire", () -> play(c));
-        if (j != null) m.add("Arrêter l'enregistrement", () -> RecordService.stop(j)); else m.add("Enregistrer", () -> MainActivity.record(this, c));
+        if (j != null) MainActivity.stopping(m, j); else m.add(MainActivity.recordLabel(c), () -> MainActivity.record(this, c));
         m.show();
     }
 

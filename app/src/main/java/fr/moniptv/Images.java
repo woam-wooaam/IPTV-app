@@ -257,7 +257,7 @@ final class Images {
         if (BROKEN.contains(key) || RecordService.isActive(dir)) return null;
         Recording r = Recording.read(dir);
         List<File> parts = r == null ? Collections.<File>emptyList() : r.parts("video");
-        if (parts.isEmpty()) return null;
+        if (parts.isEmpty() || r.paused()) return null;
         BROKEN.add(key); // one attempt per session; the player can still add the picture later
         MediaMetadataRetriever m = new MediaMetadataRetriever();
         try {

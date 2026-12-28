@@ -1,3 +1,4 @@
-- Débit et qualité : automatique, ou limite choisie à la main (menu des listes)
-- Pendant la lecture : choix de la qualité quand la chaîne en propose plusieurs
-- Vitesse d'enregistrement automatique ou manuelle ; elle baisse pendant que tu regardes une vidéo
+- Pause et reprise des téléchargements de films et d'épisodes
+- Après une coupure, le téléchargement attend puis reprend au même endroit
+- Appareil éteint ou application fermée : reprise à la prochaine ouverture (hors données mobiles)
+- Correction : une coupure ne laisse plus de trous dans un film découpé en morceaux (HLS)

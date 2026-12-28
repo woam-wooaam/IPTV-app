@@ -29,8 +29,9 @@ final class Remux {
     static synchronized File mp4(Recording r, Progress p) throws IOException {
         List<File> video = r.parts("video"), audio = r.parts("audio");
         if (video.isEmpty()) throw new IOException("Enregistrement introuvable");
-        if (ready(r)) return video.get(0);
+        if (ready(r) && !r.paused()) return video.get(0);
         if (RecordService.isActive(r.dir)) throw new IOException("Enregistrement encore en cours");
+        if (r.paused()) throw new IOException("Téléchargement incomplet : termine-le d'abord");
         Uri before = r.playUri();
         if (before != null && before.toString().equals(PlayerActivity.playing)) throw new IOException("Enregistrement en cours de lecture : arrête-la d'abord");
         if (!FfmpegLibrary.isAvailable()) throw new IOException("Conversion indisponible sur cet appareil");
