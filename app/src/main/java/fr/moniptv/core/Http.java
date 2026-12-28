@@ -12,6 +12,9 @@ import java.util.Locale;
 public final class Http {
     public static final String USER_AGENT = "MonIPTV/1.0 (Android)";
 
+    /** For open services such as Wikipedia, which ask programs to say where they come from. */
+    public static final String CONTACT_AGENT = "MonIPTV/1.0 (https://github.com/woam-wooaam/IPTV-app)";
+
     public static final class StatusException extends IOException {
         public final int code;
         StatusException(int code) {

@@ -9,6 +9,7 @@ import fr.moniptv.core.Channel;
 import fr.moniptv.core.Http;
 import fr.moniptv.core.LogoIndex;
 import fr.moniptv.core.M3uParser;
+import fr.moniptv.core.Shows;
 import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -46,6 +47,8 @@ public final class Library {
     private int loadNumber;
 
     public List<Channel> channels = Collections.emptyList();
+    /** One entry per series, made from the episodes in channels. */
+    public List<Channel> shows = Collections.emptyList();
     public boolean loading;
     public String error;
     /** True when the server refused access: the screen then offers to type the login. */
@@ -165,12 +168,14 @@ public final class Library {
         error = null;
         loginProblem = false;
         channels = Collections.emptyList();
+        shows = Collections.emptyList();
         changed();
     }
 
     private void end(List<Channel> l, String err) {
         loading = false;
         channels = l;
+        if (l.isEmpty()) shows = Collections.emptyList();
         error = err;
         changed();
     }
@@ -227,11 +232,13 @@ public final class Library {
             List<Channel> result = l;
             String problem = err;
             boolean login = refused;
+            List<Channel> series = Shows.group(l);
             boolean ok = fresh;
             App.UI.post(() -> {
                 if (ok) { p.updated = System.currentTimeMillis(); save(); }
                 if (number != loadNumber) return;
                 loginProblem = login && problem != null;
+                shows = series;
                 end(result, problem);
                 findLogos(false);
                 // The saved copy is on screen, so say why the update failed.

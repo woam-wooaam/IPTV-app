@@ -10,6 +10,7 @@ Lecteur IPTV pour téléphone Android et Android TV (Android 7 ou plus récent).
 - Filtre par pays (lu dans `tvg-country`, `tvg-id`, le nom de catégorie ou un préfixe comme `FR |`)
 - Son Dolby (AC3, E-AC3, TrueHD), DTS et MPEG décodé dans l'application, quel que soit l'appareil
 - Vignettes : image de la liste, sinon base publique iptv-org (CC0), sinon image prise pendant la lecture ; enregistrements illustrés par une image de la vidéo
+- Fiche pour chaque film et série : résumé, affiche, casting, note, bande-annonce YouTube, épisodes par saison. Sources : TMDB (clé personnelle gratuite, à saisir dans l'application), fournisseur Xtream, Wikipédia
 - Lecture HLS, DASH, MPEG-TS, MP4, MKV ; choix du son et des sous-titres ; format d'image
 - Enregistrement en arrière-plan : HLS (y compris AES-128 et son séparé), MPEG-TS, MP4, MKV
 - Stockage interne, carte SD ou clé USB ; copie vers la galerie vidéo
@@ -67,4 +68,5 @@ Recompiler les décodeurs audio n'est utile que pour les changer : `bash native/
 
 - ExoPlayer 2.11.8, Google : Apache 2.0 (`exoplayer/LICENSE`)
 - FFmpeg 4.2, non modifié, commit [84357c09ef](https://github.com/FFmpeg/FFmpeg/tree/84357c09eff91397a9429fe0a29c105d1a278557) : LGPL 2.1 (`native/COPYING.LGPLv2.1`) ; compilé avec les en-têtes bionic 731631f300
+- Fiches : TMDB (This product uses the TMDB API but is not endorsed or certified by TMDB) et Wikipédia (CC BY-SA)
 - Logos : base [iptv-org/database](https://github.com/iptv-org/database), CC0, téléchargée par l'application

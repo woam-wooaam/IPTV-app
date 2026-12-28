@@ -274,7 +274,15 @@ public final class MainActivity extends Activity {
     /** Films and series are shown as posters, everything else as rows. */
     private boolean posters() { return section == MOVIES || section == SERIES; }
 
-    private boolean inSection(Channel c) { return section == FAVORITES ? lib.isFavorite(c) : c.type == section; }
+    /** Everything in the section before the filters. Series appear once, not once per episode. */
+    private List<Channel> items() {
+        if (section == SERIES) return lib.shows;
+        List<Channel> l = new ArrayList<>();
+        for (Channel c : lib.channels) if (section == FAVORITES ? lib.isFavorite(c) : c.type == section) l.add(c);
+        if (section == FAVORITES) for (Channel c : lib.shows) if (lib.isFavorite(c)) l.add(c);
+        return l;
+    }
+
     private boolean inCountry(Channel c) { return country.isEmpty() || (country.equals(NONE) ? c.countries.length == 0 : c.inCountry(country)); }
     private boolean inGroup(Channel c) { return group.isEmpty() || (group.equals(NONE) ? c.groups.length == 0 : c.inGroup(group)); }
 
@@ -301,7 +309,7 @@ public final class MainActivity extends Activity {
 
         String q = Text.fold(query);
         List<Channel> l = new ArrayList<>();
-        for (Channel c : lib.channels) if (inSection(c) && inCountry(c) && inGroup(c) && (q.isEmpty() || c.searchKey().contains(q))) l.add(c);
+        for (Channel c : items()) if (inCountry(c) && inGroup(c) && (q.isEmpty() || c.searchKey().contains(q))) l.add(c);
         shown = l;
         adapter.notifyDataSetChanged();
         counter.setText(lib.channels.isEmpty() ? "" : String.format(Locale.FRENCH, l.size() > 1 ? "%,d contenus" : "%,d contenu", l.size()));
@@ -367,7 +375,7 @@ public final class MainActivity extends Activity {
     private void chooseCountry() {
         Map<String, Integer> n = new HashMap<>();
         int all = 0;
-        for (Channel c : lib.channels) if (inSection(c)) {
+        for (Channel c : items()) {
             all++;
             if (c.countries.length == 0) count(n, NONE);
             for (String k : c.countries) count(n, k);
@@ -383,7 +391,7 @@ public final class MainActivity extends Activity {
     private void chooseGroup() {
         Map<String, Integer> n = new HashMap<>();
         int all = 0;
-        for (Channel c : lib.channels) if (inSection(c) && inCountry(c)) {
+        for (Channel c : items()) if (inCountry(c)) {
             all++;
             if (c.groups.length == 0) count(n, NONE);
             for (String k : c.groups) count(n, k);
@@ -451,6 +459,7 @@ public final class MainActivity extends Activity {
                 Images.load(h.logo, h.letter, c);
                 StringBuilder b = new StringBuilder();
                 for (String k : c.countries) b.append(b.length() > 0 ? ", " : "").append(Countries.flag(k)).append(' ').append(Countries.label(k));
+                if (c.episodes != null) b.append(b.length() > 0 ? " · " : "").append(c.episodes.size()).append(c.episodes.size() > 1 ? " épisodes" : " épisode");
                 for (String k : c.groups) b.append(b.length() > 0 ? " · " : "").append(k);
                 sub = b.toString();
                 if (RecordService.byUrl(c.url) != null) { mark = R.drawable.ic_record; red = true; }
@@ -527,9 +536,23 @@ public final class MainActivity extends Activity {
         if (section == RECORDINGS) {
             if (i < recordings.size()) play(recordings.get(i));
         } else if (i < shown.size()) {
-            PlayerActivity.queue = shown;
-            startActivity(new Intent(this, PlayerActivity.class).putExtra("index", i));
+            Channel c = shown.get(i);
+            if (c.type == Channel.LIVE) playNow(i); else page(c);
         }
+    }
+
+    private void playNow(int i) {
+        PlayerActivity.queue = shown;
+        startActivity(new Intent(this, PlayerActivity.class).putExtra("index", i));
+    }
+
+    private void page(Channel c) {
+        // A single episode kept as favourite opens the page of its series.
+        if (c.type == Channel.SERIES && c.episodes == null) {
+            for (Channel s : lib.shows) if (s.episodes.contains(c)) { c = s; break; }
+        }
+        DetailActivity.item = c;
+        startActivity(new Intent(this, DetailActivity.class));
     }
 
     private void play(Recording r) {
@@ -560,7 +583,14 @@ public final class MainActivity extends Activity {
         if (i >= shown.size()) return;
         Channel c = shown.get(i);
         RecordService.Job j = RecordService.byUrl(c.url);
-        Ui.Menu m = new Ui.Menu(this, c.name).add("Lire", () -> activate(i));
+        Ui.Menu m = new Ui.Menu(this, c.name);
+        if (c.type != Channel.LIVE) m.add("Ouvrir la fiche", () -> page(c));
+        if (c.episodes != null) {
+            m.add(lib.isFavorite(c) ? "Retirer des favoris" : "Ajouter aux favoris", () -> { lib.toggleFavorite(c); refresh(); });
+            m.show();
+            return;
+        }
+        m.add("Lire", () -> playNow(i));
         if (j != null) m.add("Arrêter l'enregistrement", () -> RecordService.stop(j));
         else m.add("Enregistrer", () -> record(this, c));
         m.add(lib.isFavorite(c) ? "Retirer des favoris" : "Ajouter aux favoris", () -> { lib.toggleFavorite(c); refresh(); });
@@ -582,7 +612,7 @@ public final class MainActivity extends Activity {
         int i = grid.getSelectedItemPosition();
         if (grid.hasFocus() && i >= 0) {
             if (code == KeyEvent.KEYCODE_MENU) { menu(i); return true; }
-            if (code == KeyEvent.KEYCODE_MEDIA_RECORD && section != RECORDINGS && i < shown.size()) { record(this, shown.get(i)); return true; }
+            if (code == KeyEvent.KEYCODE_MEDIA_RECORD && section != RECORDINGS && i < shown.size() && shown.get(i).episodes == null) { record(this, shown.get(i)); return true; }
         }
         return super.onKeyDown(code, e);
     }
@@ -632,6 +662,7 @@ public final class MainActivity extends Activity {
                 App.UI.post(() -> { refresh(); lib.findLogos(true); });
             });
         });
+        m.add("Fiches films et séries (clé TMDB)", () -> DetailActivity.askKey(this, () -> { }));
         m.add("Stockage des enregistrements", this::storage);
         m.add("Rechercher une mise à jour (version " + Updater.installed(this).versionName + ")", () -> Updater.check(this, true));
         m.show();

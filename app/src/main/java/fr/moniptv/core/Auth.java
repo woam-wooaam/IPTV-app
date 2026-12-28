@@ -18,6 +18,8 @@ public final class Auth {
         return new Auth(server.getHost(), server.getProtocol().equals("https"), "Basic " + base64((user + ":" + password).getBytes(StandardCharsets.UTF_8)));
     }
 
+    public static Auth bearer(URL server, String token) { return new Auth(server.getHost(), server.getProtocol().equals("https"), "Bearer " + token); }
+
     /** Null when this address must not receive the password: another host, or https downgraded to http. */
     public String headerFor(URL u) {
         return host.equalsIgnoreCase(u.getHost()) && (!secure || u.getProtocol().equals("https")) ? header : null;

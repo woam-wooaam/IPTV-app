@@ -15,6 +15,10 @@ public final class Channel {
     /** ISO 3166 two-letter codes in upper case, never null. */
     public String[] countries = new String[0];
     public int type = LIVE;
+    /** For an entry that stands for a whole series: its episodes in order. Null otherwise. */
+    public java.util.List<Channel> episodes;
+    /** 0 when unknown. */
+    public int season, episode;
     public String userAgent;
     public String referrer;
     /** Password of the playlist's server, or null. */

@@ -1,5 +1,7 @@
 package fr.moniptv;
 
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -30,7 +32,7 @@ import java.util.concurrent.TimeUnit;
  * the playlist's own picture, the public logo database, then a picture taken from the video.
  */
 final class Images {
-    private static final int MAX_PX = 400;
+    private static final int MAX_PX = 500;
     private static final String FRAME = "frame:", RECORDING = "rec:";
     private static final LruCache<String, Bitmap> MEMORY = new LruCache<String, Bitmap>(32 << 20) {
         @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
@@ -41,11 +43,20 @@ final class Images {
     private Images() {}
 
     static void load(ImageView v, View placeholder, Channel c) {
-        load(v, placeholder, c.auth, c.logo, c.spareLogo, FRAME + frameFile(c.url).getPath());
+        String frame = frameFile(c.episodes == null ? c.url : c.episodes.get(0).url).getPath();
+        load(v, placeholder, c.auth, c.logo, c.spareLogo, c.type == Channel.LIVE ? "" : posters().getString(c.url, ""), FRAME + frame);
     }
 
+    /** Plain web pictures, best first. */
+    static void load(ImageView v, View placeholder, String... urls) { load(v, placeholder, (Auth) null, urls); }
+
+    private static SharedPreferences posters() { return App.me.getSharedPreferences("posters", Context.MODE_PRIVATE); }
+
+    /** Remembers the poster found for a film or series whose own picture is missing. */
+    static void poster(String content, String url) { posters().edit().putString(content, url).apply(); }
+
     static void load(ImageView v, View placeholder, Recording r) {
-        load(v, placeholder, null, RECORDING + r.dir.getPath(), r.logo);
+        load(v, placeholder, (Auth) null, RECORDING + r.dir.getPath(), r.logo);
     }
 
     /** placeholder stays visible until a picture is there. */
@@ -117,7 +128,7 @@ final class Images {
         dir.mkdirs();
         File f = new File(dir, Integer.toHexString(source.hashCode()) + "_" + source.length());
         if (!f.exists()) {
-            HttpURLConnection c = new Http(null, null, auth).open(url, -1, -1);
+            HttpURLConnection c = new Http(url.contains("wikimedia.org/") ? Http.CONTACT_AGENT : null, null, auth).open(url, -1, -1);
             byte[] d;
             try (InputStream in = c.getInputStream()) { d = Http.readAll(in, 6_000_000); } finally { c.disconnect(); }
             write(f, d);

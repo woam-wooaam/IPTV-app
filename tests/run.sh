@@ -1,7 +1,8 @@
 #!/bin/bash
-# Quick tests, after build.sh. RecorderTest needs ffmpeg media and server.py, see its header.
+# Quick tests, after build.sh (package libandroid-json-java). RecorderTest needs ffmpeg media and server.py, see its header.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 C=$(cat build/last)/classes; T=$(mktemp -d)
 javac -encoding UTF-8 -cp "$C" -d "$T" tests/*.java
-for t in ParserTest "AuthTest $T/rec"; do java -Dstdout.encoding=UTF-8 -cp "$T:$C" $t | tee "$T/log"; ! grep -qi echec "$T/log"; done
+J=/usr/share/java/com.android.json.jar
+for t in ParserTest "AuthTest $T/rec" "DetailsTest $T/details"; do java -Dstdout.encoding=UTF-8 -cp "$T:$C:$J" $t | tee "$T/log"; ! grep -qi echec "$T/log"; done
