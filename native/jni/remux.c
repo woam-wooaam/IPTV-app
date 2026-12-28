@@ -12,7 +12,7 @@ static int64_t *shared_get(JNIEnv *env, jlongArray a, jsize i, jlong *v) { (*env
 typedef struct { int width, height, rate, channels; } Found;
 
 /* Picture size and AAC format, which FFmpeg only finds with decoders that this library does not include. */
-static int look(const char *in, Found *f) {
+int remux_look(const char *in, Found *f) {
   static const int rates[16] = {96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350};
   AVFormatContext *ic = NULL;
   AVCodecParserContext *parser[64] = {0};
@@ -83,7 +83,7 @@ static int remux(JNIEnv *env, const char *in, const char *out, jlongArray state,
   Found found[64];
 
   memset(found, 0, sizeof found);
-  if ((ret = look(in, found)) < 0) goto end;
+  if ((ret = remux_look(in, found)) < 0) goto end;
 
   if ((ret = avformat_open_input(&ic, in, NULL, NULL)) < 0) goto end;
   if ((ret = avformat_find_stream_info(ic, NULL)) < 0) goto end;

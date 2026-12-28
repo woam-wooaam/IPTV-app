@@ -85,6 +85,58 @@ public class QueueTest {
         most = 0;
     }
 
+    static Recording recorded(String name, String... files) throws Exception {
+        Recording r = new Recording();
+        r.title = "Serie " + name;
+        r.started = System.currentTimeMillis();
+        r.dir = new File(Places.dir, name);
+        r.dir.mkdirs();
+        for (String f : files) Files.write(new File(r.dir, f).toPath(), new byte[5000]);
+        r.bytes = 5000;
+        r.save();
+        return r;
+    }
+
+    static String files(String name) { String[] l = new File(Places.dir, name).list(); Arrays.sort(l); return String.join(" ", l); }
+
+    static void compression() throws Exception {
+        fr.moniptv.core.Shrink.Option o = Compressor.look(null, 0).options.get(1);
+        Recording a = recorded("a", "video-001.mkv"), b = recorded("b", "video-000.mp4"), c = recorded("c", "video-001.ts", "video-002.ts", "audio-001.aac", "index.m3u8", "video.m3u8", "audio.m3u8");
+        App.UI.post(() -> { CompressService.start(App.me, a, o); CompressService.start(App.me, b, o); CompressService.start(App.me, b, o); });
+        wait("compression : une à la fois", () -> String.valueOf(CompressService.about(a.dir)).startsWith("Compression ·") && "En attente de compression".equals(CompressService.about(b.dir)));
+        PlayerActivity.playing = "x";
+        Thread.sleep(300);
+        wait("compression : laisse passer une vidéo", () -> String.valueOf(CompressService.about(a.dir)).contains("attend la fin de la vidéo"));
+        PlayerActivity.playing = null;
+        wait("compression : fini, originaux intacts", () -> !CompressService.running() && App.foreground == null && files("a").equals("compressed.mp4 info.properties video-001.mkv") && files("b").equals("compressed.mp4 info.properties video-000.mp4") && get("a").small == 1000 && !android.os.PowerManager.awake);
+
+        for (Recording r : new Recording[] {get("a"), get("b")}) r.adopt();
+        wait("remplacé seulement à la demande", () -> files("a").equals("info.properties video-000.mp4") && files("b").equals("info.properties video-000.mp4") && get("a").bytes == 1000 && get("a").compressed && get("b").parts("video").get(0).length() == 1000 && get("a").small == 0);
+        Files.write(new File(c.dir, Recording.SMALL).toPath(), new byte[700]);
+        get("c").adopt();
+        wait("remplacé : enregistrement en morceaux", () -> files("c").equals("info.properties video-000.mp4") && String.valueOf(get("c").playUri()).endsWith("/c/video-000.mp4"));
+
+        Recording d = recorded("d", "video-001.mkv");
+        for (String why : new String[] {"Stockage plein", "différente", "annulée"}) {
+            App.toasts.clear();
+            Compressor.fail = why.equals("Stockage plein") ? why : "";
+            Compressor.difference = why.equals("différente") ? 90 : 5;
+            App.UI.post(() -> CompressService.start(App.me, d, o));
+            wait("démarré", () -> CompressService.busy(d.dir));
+            if (why.equals("annulée")) { Thread.sleep(80); CompressService.cancel(d.dir); }
+            wait("échec (" + why + ") : original intact, rien ne traîne", () -> !CompressService.running() && files("d").equals("info.properties video-001.mkv") && (why.equals("annulée") ? App.toasts.isEmpty() : App.toasts.toString().contains(why)));
+        }
+        Compressor.fail = "";
+        Compressor.difference = 5;
+        boolean refused = false;
+        try { get("d").adopt(); } catch (IOException e) { refused = true; }
+        boolean kept = refused && files("d").equals("info.properties video-001.mkv");
+        wait("rien à garder : original intact", () -> kept);
+        Files.write(new File(d.dir, Recording.PART).toPath(), new byte[10]);
+        CompressService.clean(Recording.all(App.me));
+        wait("reste d'une compression coupée : effacé", () -> files("d").equals("info.properties video-001.mkv"));
+    }
+
     public static void main(String[] a) throws Exception {
         new Random(4).nextBytes(film);
         System.arraycopy(new byte[] {0, 0, 0, 24, 'f', 't', 'y', 'p'}, 0, film, 0, 8);
@@ -238,6 +290,8 @@ public class QueueTest {
         App.UI.post(RecordService::resumeQueue);
         wait("adresses changées : la file suit", () -> count(Recording.DONE) == 2 && quiet() && asked.equals(Arrays.asList("nouveau-E1.mp4", "nouveau-E2.mp4")));
 
+        clean();
+        compression();
         if (!App.errors.isEmpty()) { System.out.println("ECHEC " + App.errors); System.exit(1); }
         System.out.println("file d'attente : tests OK");
         System.exit(0);

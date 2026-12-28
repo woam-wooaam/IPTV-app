@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 C=$(cat build/last)/classes; T=$(mktemp -d)
 javac -encoding UTF-8 -cp "$C" -d "$T" tests/*.java tests/fr/moniptv/core/*.java
 J=/usr/share/java/com.android.json.jar
-for t in ParserTest fr.moniptv.core.OwnTest "AuthTest $T/rec" "DetailsTest $T/details" "CacheTest $T/cache" "HistoryTest $T/history.json" "ShareTest $T/share.bin" "fr.moniptv.core.LinkTest $(mktemp -d)" "fr.moniptv.core.ResumeTest $(mktemp -d)"; do java -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -cp "$T:$C:$J" $t | tee "$T/log"; ! grep -qi echec "$T/log"; done
+for t in ParserTest fr.moniptv.core.ShrinkTest fr.moniptv.core.OwnTest "AuthTest $T/rec" "DetailsTest $T/details" "CacheTest $T/cache" "HistoryTest $T/history.json" "ShareTest $T/share.bin" "fr.moniptv.core.LinkTest $(mktemp -d)" "fr.moniptv.core.ResumeTest $(mktemp -d)"; do java -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -cp "$T:$C:$J" $t | tee "$T/log"; ! grep -qi echec "$T/log"; done
 java -Dstdout.encoding=UTF-8 -Dfile.encoding=UTF-8 -Xmx40m -cp "$T:$C:$J" BigSeriesTest "$T/big" | tee "$T/log"; ! grep -qi echec "$T/log"
 # The real recording service on stand-ins for Android.
 S=$(mktemp -d); javac -encoding UTF-8 -Xlint:none -implicit:class -sourcepath tests/fake:tests/service:app/src/main/java -cp "$J" -d "$S" tests/service/QueueTest.java

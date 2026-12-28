@@ -15,6 +15,7 @@ public class App extends android.content.Context {
     public final Library library = new Library();
     public java.io.File files;
     static RecordService service;
+    static CompressService compress;
     public static class Library {
         final android.content.SharedPreferences prefs = new android.content.SharedPreferences();
         public android.content.SharedPreferences prefs() { return prefs; }
@@ -25,7 +26,11 @@ public class App extends android.content.Context {
     public static Object service(String s) { return s.equals("n") ? new android.app.NotificationManager() : s.equals("p") ? new android.os.PowerManager() : s.equals("w") ? new android.net.wifi.WifiManager() : new android.net.ConnectivityManager(); }
     public static void start(android.content.Intent i) {
         if (refuse) throw new IllegalStateException("startForegroundService() not allowed");
+        if (i.target == CompressService.class) {
+            UI.post(() -> { if (compress == null) { compress = new CompressService(); compress.onCreate(); } compress.onStartCommand(i, 0, 0); });
+            return;
+        }
         UI.post(() -> { if (service == null) { service = new RecordService(); service.onCreate(); } service.onStartCommand(i, 0, 0); });
     }
-    public static void stopped(android.app.Service s) { UI.post(() -> { if (service == s && !RecordService.running()) { service = null; ((RecordService) s).onDestroy(); } }); }
+    public static void stopped(android.app.Service s) { UI.post(() -> { if (compress == s) { compress = null; ((CompressService) s).onDestroy(); return; } if (service == s && !RecordService.running()) { service = null; ((RecordService) s).onDestroy(); } }); }
 }

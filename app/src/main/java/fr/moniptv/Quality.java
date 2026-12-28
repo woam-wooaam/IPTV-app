@@ -23,11 +23,11 @@ final class Quality {
         return b.setMaxVideoSize(Integer.MAX_VALUE, Integer.MAX_VALUE).setMaxVideoBitrate(Integer.MAX_VALUE);
     }
 
+    /** Apart from what is watched. Until it is chosen, the older common setting goes on. */
+    private static int recordChoice() { return prefs().getInt("recordHeight", prefs().getInt("maxHeight", 0)); }
+
     /** Automatic: 1080p, since 4K recordings fill a box quickly. */
-    static int recordingHeight() {
-        int h = prefs().getInt("maxHeight", 0);
-        return h == 0 ? 1080 : h;
-    }
+    static int recordingHeight() { return recordChoice() == 0 ? 1080 : recordChoice(); }
 
     /** Bytes per second. Automatic: gives way to a video that is being watched. */
     static long recordingSpeed() {
@@ -47,11 +47,19 @@ final class Quality {
     static void choose(Activity a) {
         int h = prefs().getInt("maxHeight", 0), s = prefs().getInt("recordSpeed", 0);
         new Ui.Menu(a, "Débit et qualité")
-                .add("Qualité vidéo : " + height(h), () -> {
-                    Ui.Menu m = new Ui.Menu(a, "Qualité vidéo");
+                .add("Qualité pour regarder : " + height(h), () -> {
+                    Ui.Menu m = new Ui.Menu(a, "Qualité pour regarder");
                     for (int v : HEIGHTS) m.add((v == h ? "✓  " : "") + height(v), () -> {
                         prefs().edit().putInt("maxHeight", v).apply();
                         Toast.makeText(a, "Valable pour les prochaines vidéos, si la chaîne propose plusieurs qualités.", Toast.LENGTH_LONG).show();
+                    });
+                    m.show();
+                })
+                .add("Qualité d'enregistrement : " + (recordChoice() == 0 ? "Automatique (1080p au plus)" : height(recordChoice())), () -> {
+                    Ui.Menu m = new Ui.Menu(a, "Qualité d'enregistrement");
+                    for (int v : HEIGHTS) m.add((v == recordChoice() ? "✓  " : "") + (v == 0 ? "Automatique (1080p au plus)" : height(v)), () -> {
+                        prefs().edit().putInt("recordHeight", v).apply();
+                        Toast.makeText(a, "Valable pour les prochains enregistrements, si la chaîne ou le film propose plusieurs qualités. Sinon, utilise « Compresser » après.", Toast.LENGTH_LONG).show();
                     });
                     m.show();
                 })

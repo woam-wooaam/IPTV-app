@@ -35,6 +35,7 @@ import fr.moniptv.core.Channel;
 import fr.moniptv.core.Countries;
 import fr.moniptv.core.History;
 import fr.moniptv.core.Shows;
+import fr.moniptv.core.Shrink;
 import fr.moniptv.core.Text;
 import java.io.File;
 import java.io.FileInputStream;
@@ -86,7 +87,7 @@ public final class MainActivity extends Activity {
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (!visible) return;
-            if (section == RECORDINGS) for (Recording r : recordings) if (RecordService.isActive(r.dir)) { adapter.notifyDataSetChanged(); break; }
+            if (section == RECORDINGS) for (Recording r : recordings) if (RecordService.isActive(r.dir) || CompressService.busy(r.dir)) { adapter.notifyDataSetChanged(); break; }
             App.UI.postDelayed(this, 1000);
         }
     };
@@ -475,6 +476,7 @@ public final class MainActivity extends Activity {
         updateQueue();
         App.IO.execute(() -> {
             List<Recording> l = Recording.all(this);
+            CompressService.clean(l);
             File target = Recording.target(this);
             long free = target.getUsableSpace();
             App.UI.post(() -> {
@@ -586,7 +588,11 @@ public final class MainActivity extends Activity {
                 title = r.title;
                 Images.load(h.logo, h.letter, r);
                 RecordService.Job j = RecordService.job(r.dir);
-                if (j != null) {
+                String shrinking = CompressService.about(r.dir);
+                if (shrinking != null) {
+                    mark = R.drawable.ic_storage;
+                    sub = shrinking + " · " + Text.size(r.bytes);
+                } else if (j != null) {
                     red = true;
                     mark = R.drawable.ic_record;
                     sub = j.about();
@@ -600,7 +606,8 @@ public final class MainActivity extends Activity {
                 } else {
                     sub = new SimpleDateFormat("d MMM yyyy HH:mm", Locale.FRENCH).format(new Date(r.started));
                     if (r.durationMs > 0) sub += " · " + Text.clock(r.durationMs);
-                    sub += " · " + (r.state.equals(Recording.FAILED) ? r.error : Text.size(r.bytes));
+                    sub += " · " + (r.state.equals(Recording.FAILED) ? r.error : Text.size(r.bytes)) + (r.compressed ? " · compressé" : "");
+                    if (r.small > 0) sub = "Version compressée à vérifier : " + Text.size(r.small) + " au lieu de " + Text.size(r.bytes);
                 }
             } else {
                 Channel c = shown.get(i);
@@ -762,6 +769,10 @@ public final class MainActivity extends Activity {
             if (i >= recordings.size()) return;
             Recording r = recordings.get(i);
             RecordService.Job j = RecordService.job(r.dir);
+            if (CompressService.busy(r.dir)) { // nothing may move or delete the file meanwhile
+                new Ui.Menu(this, r.title).add("Lire", () -> play(r)).add("Annuler la compression", () -> CompressService.cancel(r.dir)).show();
+                return;
+            }
             boolean paused = j == null && r.paused();
             Ui.Menu m = new Ui.Menu(this, r.title);
             boolean queued = paused && r.queued();
@@ -786,6 +797,8 @@ public final class MainActivity extends Activity {
                 }));
                 else m.add("Envoyer sur ma TV", () -> TvLink.send(this, Collections.singletonList(r))).add("Partager", () -> share(r)).add("Envoyer par Wi-Fi vers un téléphone ou un PC", this::wifi).add("Copier dans la galerie vidéo", () -> export(r))
                     .add("Déplacer vers un autre stockage", () -> move(r));
+                if (!paused && r.small > 0) compressed(m, r);
+                else if (!paused && !r.compressed && r.bytes > 0) m.add("Compresser (expérimental)", () -> compress(r));
                 m.add("Supprimer", () -> Ui.confirm(this, "Supprimer ?", "« " + r.title + " » sera effacé définitivement.", "Supprimer", () -> App.IO.execute(() -> {
                     if (RecordService.isActive(r.dir)) { say("Téléchargement en cours : mets-le d'abord en pause."); return; }
                     r.delete();
@@ -908,6 +921,58 @@ public final class MainActivity extends Activity {
             Remux.mp4(r, p);
             return "Copié dans " + Exporter.copy(getApplicationContext(), r);
         }, s -> { toast(s); refresh(); });
+    }
+
+    // ---- Compression ----
+
+    private void compress(Recording r) {
+        toast("Analyse de la vidéo…");
+        App.SLOW.execute(() -> {
+            Compressor.Source s = null;
+            String why = null;
+            try {
+                File index = new File(r.dir, "index.m3u8");
+                List<File> parts = r.parts("video");
+                if (parts.isEmpty()) throw new IOException("Enregistrement introuvable");
+                s = Compressor.look(index.exists() ? index : parts.get(0), r.bytes);
+            } catch (IOException | RuntimeException e) { why = Library.explain(e); }
+            Compressor.Source found = s;
+            String problem = why;
+            App.UI.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (problem != null) { toast(problem); return; }
+                if (found.options.isEmpty()) {
+                    toast((found.hevc ? "Déjà dans un format compressé (H.265)" : "Déjà compact") + " : le gain serait trop faible.");
+                    return;
+                }
+                Ui.Menu m = new Ui.Menu(this, "Compresser : " + Text.size(r.bytes) + " maintenant");
+                for (Shrink.Option o : found.options) m.add(o.label + " : environ " + Text.size(o.bytes), () -> Ui.confirm(this, "Compresser ?",
+                        "Peut durer aussi longtemps que le film. Laisse l'appareil branché ; tu peux quitter l'application.\n\nL'original reste. À la fin, tu regardes le résultat, puis tu choisis lequel garder."
+                                + (found.hevc ? "\n\nCette vidéo est déjà en H.265 : la perte de qualité se verra davantage." : "") + "\n\nFonction expérimentale : essaie d'abord avec une vidéo courte.",
+                        "Compresser", () -> CompressService.start(this, r, o)));
+                m.show();
+            });
+        });
+    }
+
+    private void compressed(Ui.Menu m, Recording r) {
+        m.add("Regarder la version compressée", () -> {
+            Channel c = new Channel();
+            c.name = r.title + " (compressé)";
+            c.url = Uri.fromFile(new File(r.dir, Recording.SMALL)).toString();
+            c.logo = r.logo;
+            Players.open(this, Collections.singletonList(c), 0, true);
+        });
+        m.add("Garder la version compressée", () -> Ui.confirm(this, "Remplacer l'original ?", "L'original (" + Text.size(r.bytes) + ") sera effacé définitivement. Il restera la version compressée (" + Text.size(r.small) + "). As-tu vérifié l'image et le son ?", "Remplacer", () -> App.IO.execute(() -> {
+            Uri u = r.playUri();
+            if (u != null && u.toString().equals(PlayerActivity.playing)) { say("Vidéo en cours de lecture : arrête-la d'abord."); return; }
+            try { r.adopt(); } catch (IOException e) { say(Library.explain(e)); }
+            App.UI.post(RecordService::changed);
+        })));
+        m.add("Garder l'original", () -> App.IO.execute(() -> {
+            new File(r.dir, Recording.SMALL).delete();
+            App.UI.post(RecordService::changed);
+        }));
     }
 
     private void share(Recording r) {

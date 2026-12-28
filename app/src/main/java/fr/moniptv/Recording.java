@@ -25,7 +25,14 @@ public final class Recording {
     /** Waits for its turn to be downloaded, or for the rest of it. */
     public static final String QUEUED = "queued";
 
+    /** Result of a compression that the user has not accepted yet, and one that is being made. */
+    static final String SMALL = "compressed.mp4", PART = "compressed.part";
+
     public File dir;
+    /** Size of the compressed version that waits for a decision, or 0. */
+    long small;
+    /** Already compressed: once more would only damage it. */
+    boolean compressed;
     public String title = "", logo = "", state = DONE, error = "";
     public long started, durationMs, bytes;
     /** Kind of the channel it comes from, or -1. */
@@ -46,6 +53,7 @@ public final class Recording {
         p.setProperty("bytes", String.valueOf(bytes));
         p.setProperty("percent", String.valueOf(percent));
         p.setProperty("type", String.valueOf(type));
+        p.setProperty("compressed", String.valueOf(compressed));
         p.setProperty("country", country);
         p.setProperty("version", version);
         p.setProperty("source", source);
@@ -67,6 +75,8 @@ public final class Recording {
         r.percent = (int) number(p.getProperty("percent", "-1"));
         r.type = (int) number(p.getProperty("type", "-1"));
         r.country = p.getProperty("country", "");
+        r.compressed = p.getProperty("compressed", "").equals("true");
+        r.small = new File(dir, SMALL).length();
         r.version = p.getProperty("version", "");
         r.source = p.getProperty("source", "");
         return r;
@@ -95,6 +105,28 @@ public final class Recording {
     }
 
     static String wanted() { return App.me.library.prefs().getString("volume", ""); }
+
+    /** The compressed version takes the place of the original, which is deleted. */
+    void adopt() throws IOException {
+        File from = new File(dir, SMALL), to = new File(dir, "video-000.mp4");
+        if (from.length() == 0) throw new IOException("Version compressée introuvable");
+        List<File> old = parts("video");
+        old.addAll(parts("audio"));
+        Uri before = playUri();
+        // One step for the file system: a power cut leaves either the original or the new one. The first name is the one that is played.
+        if (!from.renameTo(to)) throw new IOException("Écriture impossible");
+        for (String n : new String[] {"index.m3u8", "video.m3u8", "audio.m3u8"}) new File(dir, n).delete();
+        for (File f : old) if (!f.equals(to)) f.delete();
+        bytes = to.length();
+        small = 0;
+        compressed = true;
+        save();
+        Uri after = playUri();
+        if (before != null && after != null) {
+            App.me.library.history.replace(before.toString(), after.toString());
+            App.me.library.history.save();
+        }
+    }
 
     /** Null when unknown. The name is compared, never used as a path. */
     static Recording byId(Context c, String id) {

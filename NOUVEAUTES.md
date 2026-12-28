@@ -1,4 +1,3 @@
-- « Télécharger la saison » sur la fiche d'une série, avec choix des épisodes
-- File d'attente : un téléchargement après l'autre (1 à 3 en même temps, dans « Débit et qualité »)
-- La file se met en pause d'un bouton et se retrouve après un redémarrage
-- « Reprendre », favoris et téléchargements en pause suivent les adresses quand le fournisseur les change
+- Qualité d'enregistrement réglable à part (« Débit et qualité »)
+- « Compresser » un enregistrement terminé, sans toucher à l'original avant ton accord (expérimental)
+- Les films MKV peuvent aussi être convertis et compressés

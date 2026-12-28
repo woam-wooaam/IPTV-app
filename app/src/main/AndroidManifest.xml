@@ -96,6 +96,11 @@
             android:exported="false" />
 
         <service
+            android:name=".CompressService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
             android:name=".RecordService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />

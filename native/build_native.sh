@@ -4,7 +4,7 @@
 # Packages: clang lld llvm make libclang-rt-18-dev libgcc-13-dev-armel-cross openjdk-21-jdk-headless
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); FF=$(cd "$1" && pwd); BIONIC=$(cd "$2" && pwd)
-WORK=${WORK:-$HERE/../build/native5}; mkdir -p $WORK; WORK=$(cd $WORK && pwd)
+WORK=${WORK:-$HERE/../build/native6}; mkdir -p $WORK; WORK=$(cd $WORK && pwd)
 JDK=$(dirname $(dirname $(readlink -f $(which javac))))
 mkdir -p $WORK/inc/android; cp $JDK/include/jni.h $JDK/include/linux/jni_md.h $WORK/inc/
 cat > $WORK/inc/android/log.h <<'H'
@@ -28,15 +28,16 @@ abi() { # abi triple uapi configure-arch cpu cflags builtins
       --extra-cflags="$C" --extra-ldflags="$L" --extra-libs="-lc -lm" --pkg-config=false --disable-asm --enable-static --disable-shared --enable-pic --disable-doc --disable-programs --disable-everything \
       --disable-avdevice --disable-swscale --disable-postproc --disable-avfilter --disable-avresample --disable-network --disable-pthreads --enable-small --disable-autodetect --disable-debug --enable-swresample \
       --enable-decoder=ac3 --enable-decoder=eac3 --enable-decoder=dca --enable-decoder=truehd --enable-decoder=mlp --enable-decoder=mp3 \
-      --enable-protocol=file --enable-demuxer=hls --enable-demuxer=mpegts --enable-demuxer=mov --enable-demuxer=aac --enable-demuxer=ac3 --enable-muxer=mp4 \
+      --enable-protocol=file --enable-demuxer=hls --enable-demuxer=mpegts --enable-demuxer=mov --enable-demuxer=matroska --enable-demuxer=aac --enable-demuxer=ac3 --enable-muxer=mp4 \
       --enable-parser=h264 --enable-parser=hevc --enable-parser=mpegvideo --enable-parser=mpeg4video --enable-parser=aac --enable-parser=ac3 --enable-parser=mpegaudio --enable-parser=dca \
       --enable-bsf=aac_adtstoasc --enable-bsf=extract_extradata > configure.log 2>&1 || { tail -20 configure.log ffbuild/config.log; exit 1; }
    make -j$(nproc) > make.log 2>&1 || { grep -m5 -B2 -A5 error: make.log; exit 1; }
    clang++ $C -I$WORK/inc -I. -I$FF -std=c++11 -fno-exceptions -fno-rtti -c $HERE/jni/ffmpeg_jni.cc -o jni.o
    clang $C -I$WORK/inc -I. -I$FF -c $HERE/jni/remux.c -o remux.o
+   clang $C -I$WORK/inc -I. -I$FF -c $HERE/jni/compress.c -o compress.o
    clang $C -fno-omit-frame-pointer -I$WORK/inc -c $HERE/jni/guard.c -o guard.o
    clang --target=$T $CF -nostdlib -shared -fuse-ld=lld -Wl,-soname,libffmpeg.so -Wl,-Bsymbolic -Wl,--gc-sections -Wl,-z,max-page-size=16384 -Wl,-z,noexecstack -Wl,--hash-style=both -Wl,--exclude-libs,ALL -Wl,-s \
-     -L stub -o libffmpeg.so jni.o remux.o guard.o -Wl,--start-group libavformat/libavformat.a libavcodec/libavcodec.a libswresample/libswresample.a libavutil/libavutil.a -Wl,--end-group $RT -Wl,--no-as-needed -lc -lm -llog -Wl,-z,defs)
+     -L stub -o libffmpeg.so jni.o remux.o compress.o guard.o -Wl,--start-group libavformat/libavformat.a libavcodec/libavcodec.a libswresample/libswresample.a libavutil/libavutil.a -Wl,--end-group $RT -Wl,--no-as-needed -lc -lm -llog -Wl,-z,defs)
   cp $B/libffmpeg.so $HERE/../app/src/main/lib/$A/libffmpeg.so
   echo "$A $(stat -c %s $B/libffmpeg.so) octets"
 }
