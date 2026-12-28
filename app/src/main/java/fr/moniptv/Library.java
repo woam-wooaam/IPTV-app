@@ -11,14 +11,20 @@ import fr.moniptv.core.LogoIndex;
 import fr.moniptv.core.M3uParser;
 import fr.moniptv.core.Shows;
 import java.io.BufferedInputStream;
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
 import java.net.HttpURLConnection;
 import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -49,6 +55,10 @@ public final class Library {
     public List<Channel> channels = Collections.emptyList();
     /** One entry per series, made from the episodes in channels. */
     public List<Channel> shows = Collections.emptyList();
+    /** True while shows is being made. */
+    public boolean gathering;
+    /** Changes whenever channels, shows or favourites do. */
+    public int version;
     public boolean loading;
     public String error;
     /** True when the server refused access: the screen then offers to type the login. */
@@ -154,6 +164,7 @@ public final class Library {
     public void remove(Playlist p) {
         playlists.remove(p);
         file(p).delete();
+        new File(ctx.getFilesDir(), "logos_" + p.id + ".txt").delete();
         if (p.id.equals(activeId)) {
             activeId = playlists.isEmpty() ? null : playlists.get(0).id;
             if (activeId != null) load(false);
@@ -169,6 +180,7 @@ public final class Library {
         loginProblem = false;
         channels = Collections.emptyList();
         shows = Collections.emptyList();
+        gathering = false;
         changed();
     }
 
@@ -180,7 +192,12 @@ public final class Library {
         changed();
     }
 
-    private void changed() { if (listener != null) listener.run(); }
+    public Set<String> favorites() { return new HashSet<>(favorites); }
+
+    private void changed() {
+        version++;
+        if (listener != null) listener.run();
+    }
 
     /** Shows the saved copy when there is one; downloads when it is missing, a day old, or force is set. */
     public void load(boolean force) {
@@ -232,17 +249,31 @@ public final class Library {
             List<Channel> result = l;
             String problem = err;
             boolean login = refused;
-            List<Channel> series = Shows.group(l);
             boolean ok = fresh;
             App.UI.post(() -> {
                 if (ok) { p.updated = System.currentTimeMillis(); save(); }
                 if (number != loadNumber) return;
                 loginProblem = login && problem != null;
-                shows = series;
                 end(result, problem);
-                findLogos(false);
+                gather(result);
                 // The saved copy is on screen, so say why the update failed.
                 if (force && problem == null && downloadProblem != null) Toast.makeText(ctx, "Mise à jour impossible : " + downloadProblem, Toast.LENGTH_LONG).show();
+            });
+        });
+    }
+
+    /** The channels are already on screen; series and logos follow. */
+    private void gather(List<Channel> l) {
+        if (l.isEmpty()) return;
+        gathering = true;
+        App.IO.execute(() -> {
+            List<Channel> series = Shows.group(l);
+            App.UI.post(() -> {
+                if (l != channels) return;
+                gathering = false;
+                shows = series;
+                changed();
+                findLogos(false);
             });
         });
     }
@@ -252,35 +283,61 @@ public final class Library {
     /** Completes the channels with logos from the public database. The playlist itself is never sent anywhere. */
     public void findLogos(boolean force) {
         List<Channel> l = channels;
-        if (l.isEmpty()) return;
-        App.IO.execute(() -> {
+        Playlist p = active();
+        if (l.isEmpty() || p == null) return;
+        File list = file(p), saved = new File(ctx.getFilesDir(), "logos_" + p.id + ".txt");
+        App.SLOW.execute(() -> {
             String[] found = null;
             String problem = null;
             int count = 0;
             try {
-                found = new String[l.size()];
-                synchronized (DATABASE) { // one at a time: the index needs a lot of memory
-                    File a = database("channels.csv", force), b = database("logos.csv", force);
+                File a = database("channels.csv", force), b = database("logos.csv", force);
+                // The search is long on a large list: its result is kept until the list or the database changes.
+                String stamp = l.size() + " " + list.lastModified() + " " + list.length() + " " + a.lastModified() + " " + b.lastModified();
+                found = force ? null : readLogos(saved, stamp, l.size());
+                if (found == null) {
                     LogoIndex x;
                     try (InputStream c = new FileInputStream(a); InputStream d = new FileInputStream(b)) { x = new LogoIndex(c, d); }
-                    for (int i = 0; i < found.length; i++) {
-                        found[i] = x.find(l.get(i));
-                        if (found[i] != null) count++;
-                    }
+                    found = new String[l.size()];
+                    for (int i = 0; i < found.length; i++) found[i] = x.find(l.get(i));
+                    writeLogos(saved, stamp, found);
                 }
+                for (String u : found) if (u != null) count++;
             } catch (IOException | RuntimeException e) {
                 found = null;
                 problem = explain(e);
             }
             String[] urls = found;
+            boolean any = count > 0;
             String message = problem == null ? "Logos trouvés pour " + count + " contenus sur " + l.size() : "Recherche de logos impossible : " + problem;
             App.UI.post(() -> {
                 if (force) Toast.makeText(ctx, message, Toast.LENGTH_LONG).show();
-                if (urls == null) return;
+                if (urls == null || !any) return;
                 for (int i = 0; i < urls.length; i++) if (urls[i] != null) l.get(i).spareLogo = urls[i];
-                if (l == channels) changed();
+                if (l == channels && listener != null) listener.run();
             });
         });
+    }
+
+    private static String[] readLogos(File f, String stamp, int size) {
+        if (!f.exists()) return null;
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
+            if (!stamp.equals(r.readLine())) return null;
+            String[] a = new String[size];
+            String l;
+            while ((l = r.readLine()) != null) {
+                int t = l.indexOf('\t');
+                a[Integer.parseInt(l.substring(0, t))] = l.substring(t + 1);
+            }
+            return a;
+        } catch (IOException | RuntimeException e) { return null; }
+    }
+
+    private static void writeLogos(File f, String stamp, String[] a) {
+        try (Writer w = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(f), StandardCharsets.UTF_8))) {
+            w.write(stamp + "\n");
+            for (int i = 0; i < a.length; i++) if (a[i] != null) w.write(i + "\t" + a[i] + "\n");
+        } catch (IOException e) { f.delete(); }
     }
 
     private File database(String name, boolean force) throws IOException {
@@ -321,6 +378,7 @@ public final class Library {
     public boolean toggleFavorite(Channel c) {
         boolean now = favorites.add(c.url);
         if (!now) favorites.remove(c.url);
+        version++;
         prefs.edit().putStringSet("favorites", new HashSet<>(favorites)).apply();
         return now;
     }

@@ -1,2 +1,4 @@
-- Cache d'images limité à 300 Mo, réglable à 100 Mo ou 1 Go, avec sa taille affichée et un bouton pour le vider
-- Grandes affiches réduites avant d'être gardées
+- Application plus légère, surtout sur Android TV avec une grande liste
+- Chaînes affichées sans attendre le classement des séries
+- Filtres et recherche ne bloquent plus l'écran
+- Moins de mémoire utilisée par les vignettes et pendant la lecture

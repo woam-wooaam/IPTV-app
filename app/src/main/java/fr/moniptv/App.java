@@ -13,6 +13,13 @@ public final class App extends Application {
     public static App me;
     public static final Handler UI = new Handler(Looper.getMainLooper());
     public static final ExecutorService IO = Executors.newCachedThreadPool();
+    /** Filtering: one at a time, in order. */
+    public static final ExecutorService FILTER = Executors.newSingleThreadExecutor();
+    /** Long work nobody is waiting for: gets only the processor time the screen and the video leave. */
+    public static final ExecutorService SLOW = Executors.newSingleThreadExecutor(r -> new Thread(() -> {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+        r.run();
+    }, "slow"));
 
     public Library library;
 
@@ -30,6 +37,11 @@ public final class App extends Application {
         });
         library = new Library(this);
         com.google.android.exoplayer2.ext.ffmpeg.FfmpegLibrary.setLibraries("ffmpeg");
+    }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_RUNNING_LOW) Images.release();
     }
 
     public File crashFile() { return new File(getFilesDir(), "crash.txt"); }

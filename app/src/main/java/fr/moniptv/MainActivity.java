@@ -46,6 +46,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 public final class MainActivity extends Activity {
     private static final int LIVE = 0, MOVIES = 1, SERIES = 2, FAVORITES = 3, RECORDINGS = 4;
@@ -59,6 +60,10 @@ public final class MainActivity extends Activity {
     /** Empty: everything. NONE: entries without a country or category. */
     private String country = "", group = "", query = "";
     private List<Channel> shown = new ArrayList<>();
+    /** What shown was made from; the same request is not worked out twice. */
+    private String shownFor = "";
+    private volatile int filterNumber;
+    private boolean toTop;
     private List<Recording> recordings = new ArrayList<>();
 
     private final TextView[] tabs = new TextView[SECTIONS.length];
@@ -265,26 +270,46 @@ public final class MainActivity extends Activity {
     // ---- State to screen ----
 
     private void open(int s) {
-        if (section != s) group = "";
-        section = s;
+        if (section != s) {
+            group = "";
+            // The old items must not be drawn as if they belonged to the new section.
+            shown = new ArrayList<>();
+            shownFor = "";
+            section = s;
+            adapter.notifyDataSetChanged();
+        }
+        toTop = true;
         refresh();
-        grid.setSelection(0);
     }
 
     /** Films and series are shown as posters, everything else as rows. */
     private boolean posters() { return section == MOVIES || section == SERIES; }
 
-    /** Everything in the section before the filters. Series appear once, not once per episode. */
-    private List<Channel> items() {
-        if (section == SERIES) return lib.shows;
-        List<Channel> l = new ArrayList<>();
-        for (Channel c : lib.channels) if (section == FAVORITES ? lib.isFavorite(c) : c.type == section) l.add(c);
-        if (section == FAVORITES) for (Channel c : lib.shows) if (lib.isFavorite(c)) l.add(c);
-        return l;
-    }
+    /** A copy of the current choices, usable on another thread. */
+    private final class Filter {
+        final int section;
+        final String country, group;
+        final List<Channel> channels = lib.channels, shows = lib.shows;
+        final Set<String> favorites = lib.favorites();
 
-    private boolean inCountry(Channel c) { return country.isEmpty() || (country.equals(NONE) ? c.countries.length == 0 : c.inCountry(country)); }
-    private boolean inGroup(Channel c) { return group.isEmpty() || (group.equals(NONE) ? c.groups.length == 0 : c.inGroup(group)); }
+        Filter(int section, String country, String group) {
+            this.section = section;
+            this.country = country;
+            this.group = group;
+        }
+
+        /** Everything in the section before the filters. Series appear once, not once per episode. */
+        List<Channel> items() {
+            if (section == SERIES) return shows;
+            List<Channel> l = new ArrayList<>();
+            for (Channel c : channels) if (section == FAVORITES ? favorites.contains(c.url) : c.type == section) l.add(c);
+            if (section == FAVORITES) for (Channel c : shows) if (favorites.contains(c.url)) l.add(c);
+            return l;
+        }
+
+        boolean inCountry(Channel c) { return country.isEmpty() || (country.equals(NONE) ? c.countries.length == 0 : c.inCountry(country)); }
+        boolean inGroup(Channel c) { return group.isEmpty() || (group.equals(NONE) ? c.groups.length == 0 : c.inGroup(group)); }
+    }
 
     private void refresh() {
         for (int i = 0; i < tabs.length; i++) {
@@ -307,17 +332,41 @@ public final class MainActivity extends Activity {
             return;
         }
 
+        String wanted = lib.version + "\n" + section + "\n" + country + "\n" + group + "\n" + query;
+        if (wanted.equals(shownFor)) {
+            adapter.notifyDataSetChanged();
+            describe();
+            return;
+        }
+        int number = ++filterNumber;
+        Filter f = new Filter(section, country, group);
         String q = Text.fold(query);
-        List<Channel> l = new ArrayList<>();
-        for (Channel c : items()) if (inCountry(c) && inGroup(c) && (q.isEmpty() || c.searchKey().contains(q))) l.add(c);
-        shown = l;
-        adapter.notifyDataSetChanged();
-        counter.setText(lib.channels.isEmpty() ? "" : String.format(Locale.FRENCH, l.size() > 1 ? "%,d contenus" : "%,d contenu", l.size()));
+        App.FILTER.execute(() -> {
+            if (number != filterNumber) return; // a newer request is waiting
+            List<Channel> l = new ArrayList<>();
+            for (Channel c : f.items()) if (f.inCountry(c) && f.inGroup(c) && (q.isEmpty() || c.searchKey().contains(q))) l.add(c);
+            App.UI.post(() -> {
+                if (number != filterNumber || section == RECORDINGS) return;
+                shown = l;
+                shownFor = wanted;
+                adapter.notifyDataSetChanged();
+                if (toTop) { toTop = false; grid.setSelection(0); }
+                describe();
+            });
+        });
+        if (lib.loading || lib.active() == null || lib.error != null) describe();
+    }
+
+    /** Counter and message under the filters. */
+    private void describe() {
+        Library.Playlist p = lib.active();
+        counter.setText(lib.channels.isEmpty() ? "" : String.format(Locale.FRENCH, shown.size() > 1 ? "%,d contenus" : "%,d contenu", shown.size()));
         if (lib.loading) say("Chargement de la liste…", null, null, true);
         else if (p == null) say("Ajoute une liste de chaînes (lien M3U ou fichier) pour commencer.", "Ajouter une liste", this::addPlaylist, false);
         else if (lib.error != null && lib.loginProblem) say(lib.error, "Saisir l'identifiant", () -> editLink(p), false);
         else if (lib.error != null) say(lib.error, "Réessayer", () -> lib.load(true), false);
-        else if (!l.isEmpty()) say(null, null, null, false);
+        else if (!shown.isEmpty()) say(null, null, null, false);
+        else if (section == SERIES && lib.gathering) say("Classement des séries…", null, null, true);
         else if (!country.isEmpty() || !group.isEmpty() || !query.isEmpty()) say("Aucun contenu avec ces filtres.", "Effacer les filtres", this::clearFilters, false);
         else if (section == FAVORITES) say("Aucun favori. Appuie longtemps sur une chaîne pour l'ajouter.", null, null, false);
         else say("Cette liste ne contient rien dans « " + SECTIONS[section] + " ».", null, null, false);
@@ -373,33 +422,49 @@ public final class MainActivity extends Activity {
     }
 
     private void chooseCountry() {
+        Filter f = new Filter(section, country, group);
+        App.FILTER.execute(() -> {
         Map<String, Integer> n = new HashMap<>();
         int all = 0;
-        for (Channel c : items()) {
+        for (Channel c : f.items()) {
             all++;
             if (c.countries.length == 0) count(n, NONE);
             for (String k : c.countries) count(n, k);
         }
+        int total = all;
+        App.UI.post(() -> { if (!isFinishing() && !isDestroyed()) offerCountries(n, total); });
+        });
+    }
+
+    private void offerCountries(Map<String, Integer> n, int all) {
         choose("Pays", "Tous les pays", "Sans pays", n, all, country, k -> Countries.flag(k) + "  " + Countries.label(k), Countries::label, k -> {
             setCountry(k);
             group = "";
+            toTop = true;
             refresh();
-            grid.setSelection(0);
         });
     }
 
     private void chooseGroup() {
+        Filter f = new Filter(section, country, group);
+        App.FILTER.execute(() -> {
         Map<String, Integer> n = new HashMap<>();
         int all = 0;
-        for (Channel c : items()) if (inCountry(c)) {
+        for (Channel c : f.items()) if (f.inCountry(c)) {
             all++;
             if (c.groups.length == 0) count(n, NONE);
             for (String k : c.groups) count(n, k);
         }
+        int total = all;
+        App.UI.post(() -> { if (!isFinishing() && !isDestroyed()) offerGroups(n, total); });
+        });
+    }
+
+    private void offerGroups(Map<String, Integer> n, int all) {
         choose("Catégorie", "Toutes catégories", "Sans catégorie", n, all, group, k -> k, k -> k, k -> {
             group = k;
+            toTop = true;
             refresh();
-            grid.setSelection(0);
         });
     }
 
@@ -456,7 +521,7 @@ public final class MainActivity extends Activity {
             } else {
                 Channel c = shown.get(i);
                 title = c.name;
-                Images.load(h.logo, h.letter, c);
+                Images.load(h.logo, h.letter, c, posters() ? Images.POSTER : Images.ROW);
                 StringBuilder b = new StringBuilder();
                 for (String k : c.countries) b.append(b.length() > 0 ? ", " : "").append(Countries.flag(k)).append(' ').append(Countries.label(k));
                 if (c.episodes != null) b.append(b.length() > 0 ? " · " : "").append(c.episodes.size()).append(c.episodes.size() > 1 ? " épisodes" : " épisode");

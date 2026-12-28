@@ -19,6 +19,7 @@ public final class M3uParser {
 
     private final Countries countries = new Countries();
     private final Map<String, String[]> groupCache = new HashMap<>();
+    private final Map<String, Boolean> vodCache = new HashMap<>();
 
     public List<Channel> parse(InputStream in) throws IOException {
         BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8), 1 << 16);
@@ -101,7 +102,7 @@ public final class M3uParser {
         String g = first(a.get("group-title"), extGroup, null);
         c.groups = groups(g);
         c.countries = countries.detect(a.get("tvg-country"), a.get("tvg-id"), g, name);
-        c.type = type(lower, name, g);
+        c.type = type(lower, name, vod(g));
         return c;
     }
 
@@ -125,13 +126,21 @@ public final class M3uParser {
         return r;
     }
 
-    static int type(String url, String name, String group) {
+    /** True for categories such as "VOD Italy". */
+    private boolean vod(String group) {
+        if (group == null) return false;
+        Boolean b = vodCache.get(group);
+        if (b == null) vodCache.put(group, b = Text.fold(group).matches(".*\\bvod\\b.*"));
+        return b;
+    }
+
+    static int type(String url, String name, boolean vodGroup) {
         if (url.contains("/series/")) return Channel.SERIES;
         String path = url;
         int q = path.indexOf('?');
         if (q > 0) path = path.substring(0, q);
         boolean file = path.endsWith(".mp4") || path.endsWith(".mkv") || path.endsWith(".avi") || path.endsWith(".mov") || path.endsWith(".m4v");
-        boolean vod = file || url.contains("/movie/") || (group != null && Text.fold(group).matches(".*\\bvod\\b.*"));
+        boolean vod = file || url.contains("/movie/") || vodGroup;
         if (!vod) return Channel.LIVE;
         return EPISODE.matcher(name).find() ? Channel.SERIES : Channel.MOVIE;
     }
@@ -139,24 +148,19 @@ public final class M3uParser {
     /** Fills the attributes and returns the title, which starts after the first comma outside quotes. */
     static String extinf(String l, Map<String, String> attrs) {
         int i = 8, n = l.length();
-        while (i < n) {
-            char ch = l.charAt(i);
-            if (ch == ',') return l.substring(i + 1).trim();
-            if (ch == '=' && i + 1 < n && l.charAt(i + 1) == '"') {
-                int k = i;
-                while (k > 8 && l.charAt(k - 1) != ' ' && l.charAt(k - 1) != '"' && l.charAt(k - 1) != ',') k--;
-                int e = closingQuote(l, i + 2);
-                if (e < 0) {
-                    int c = l.lastIndexOf(',');
-                    return c > i ? l.substring(c + 1).trim() : "";
-                }
-                attrs.put(l.substring(k, i).toLowerCase(Locale.ROOT), l.substring(i + 2, e).trim());
-                i = e + 1;
-                continue;
+        while (true) {
+            int comma = l.indexOf(',', i), eq = l.indexOf("=\"", i);
+            if (eq < 0 || comma >= 0 && comma < eq) return comma < 0 ? "" : l.substring(comma + 1).trim();
+            int k = eq;
+            while (k > i && l.charAt(k - 1) != ' ' && l.charAt(k - 1) != '"') k--;
+            int e = closingQuote(l, eq + 2);
+            if (e < 0) {
+                int c = l.lastIndexOf(',');
+                return c > eq ? l.substring(c + 1).trim() : "";
             }
-            i++;
+            attrs.put(l.substring(k, eq).toLowerCase(Locale.ROOT), l.substring(eq + 2, e).trim());
+            i = Math.min(n, e + 1);
         }
-        return "";
     }
 
     /** Some providers put quotes inside a value; a real end is followed by a space, a comma or the end. */

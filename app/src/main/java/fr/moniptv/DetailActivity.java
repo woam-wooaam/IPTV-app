@@ -142,7 +142,7 @@ public final class DetailActivity extends Activity {
         ImageView poster = new ImageView(this);
         poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
         picture.addView(poster, new FrameLayout.LayoutParams(-1, -1));
-        if (details.poster.isEmpty()) Images.load(poster, letter, content); else Images.load(poster, letter, details.poster, content.logo);
+        if (details.poster.isEmpty()) Images.load(poster, letter, content, Images.PAGE); else Images.load(poster, letter, details.poster, content.logo);
         int pw = dp(wide ? 190 : 116);
         head.addView(picture, Ui.lp(pw, pw * 3 / 2, 0));
 

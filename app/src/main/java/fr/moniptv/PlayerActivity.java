@@ -93,8 +93,10 @@ public final class PlayerActivity extends Activity implements Player.EventListen
     private int pictures;
     private final Runnable tick = new Runnable() {
         @Override public void run() {
-            updateProgress();
-            updateRecord();
+            if (overlay.getVisibility() == View.VISIBLE) {
+                updateProgress();
+                updateRecord();
+            }
             App.UI.postDelayed(this, 1000);
         }
     };
@@ -122,6 +124,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
         super.onStart();
         if (channel == null) return;
         RecordService.LISTENERS.add(jobs);
+        Images.release(); // leaves the memory to the video
         create();
         open();
         App.UI.post(tick);
@@ -514,6 +517,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
 
     private void updateRecord() {
         RecordService.Job j = RecordService.byUrl(channel.url);
+        if (j == null && recordLabel.getVisibility() == View.GONE && recordButton.getDrawable() != null) return;
         recordButton.setImageDrawable(getDrawable(j != null ? R.drawable.ic_stop : R.drawable.ic_record));
         recordButton.setContentDescription(j != null ? "Arrêter l'enregistrement" : "Enregistrer");
         recordLabel.setVisibility(j != null ? View.VISIBLE : View.GONE);

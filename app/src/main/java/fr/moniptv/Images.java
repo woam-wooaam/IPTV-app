@@ -34,13 +34,17 @@ import java.util.concurrent.TimeUnit;
  * the playlist's own picture, the public logo database, then a picture taken from the video.
  */
 final class Images {
-    private static final int MAX_PX = 500;
+    /** Longest side in pixels: rows, posters in the grid, pages. Stored files keep the largest. */
+    static final int ROW = 180, POSTER = 340, PAGE = 500;
     private static final String FRAME = "frame:", RECORDING = "rec:";
-    private static final LruCache<String, Bitmap> MEMORY = new LruCache<String, Bitmap>(32 << 20) {
+    private static final LruCache<String, Bitmap> MEMORY = new LruCache<String, Bitmap>(24 << 20) {
         @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
     };
     private static final Set<String> BROKEN = Collections.synchronizedSet(new HashSet<String>());
-    private static final ThreadPoolExecutor POOL = new ThreadPoolExecutor(4, 4, 30, TimeUnit.SECONDS, new LinkedBlockingDeque<Runnable>());
+    private static final ThreadPoolExecutor POOL = new ThreadPoolExecutor(4, 4, 30, TimeUnit.SECONDS, new LinkedBlockingDeque<Runnable>(), r -> new Thread(() -> {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+        r.run();
+    }, "images"));
 
     private static final long DEFAULT_LIMIT = 300;
     private static final DiskCache DISK = new DiskCache(limit() * 1_000_000, cache(), new File(App.me.getFilesDir(), "frames"));
@@ -56,6 +60,9 @@ final class Images {
         DISK.setLimit(megabytes * 1_000_000);
     }
 
+    /** Frees memory; the pictures come back from the disk. */
+    static void release() { MEMORY.evictAll(); }
+
     static long used() { return DISK.used(); }
 
     static void clear() {
@@ -64,13 +71,13 @@ final class Images {
         DISK.clear();
     }
 
-    static void load(ImageView v, View placeholder, Channel c) {
+    static void load(ImageView v, View placeholder, Channel c, int px) {
         String frame = frameFile(c.episodes == null ? c.url : c.episodes.get(0).url).getPath();
-        load(v, placeholder, c.auth, c.logo, c.spareLogo, c.type == Channel.LIVE ? "" : posters().getString(c.url, ""), FRAME + frame);
+        load(v, placeholder, px, c.auth, c.logo, c.spareLogo, c.type == Channel.LIVE ? "" : posters().getString(c.url, ""), FRAME + frame);
     }
 
     /** Plain web pictures, best first. */
-    static void load(ImageView v, View placeholder, String... urls) { load(v, placeholder, (Auth) null, urls); }
+    static void load(ImageView v, View placeholder, String... urls) { load(v, placeholder, PAGE, null, urls); }
 
     private static SharedPreferences posters() { return App.me.getSharedPreferences("posters", Context.MODE_PRIVATE); }
 
@@ -78,18 +85,18 @@ final class Images {
     static void poster(String content, String url) { posters().edit().putString(content, url).apply(); }
 
     static void load(ImageView v, View placeholder, Recording r) {
-        load(v, placeholder, (Auth) null, RECORDING + r.dir.getPath(), r.logo);
+        load(v, placeholder, ROW, null, RECORDING + r.dir.getPath(), r.logo);
     }
 
     /** placeholder stays visible until a picture is there. */
-    private static void load(ImageView v, View placeholder, Auth auth, String... sources) {
-        StringBuilder t = new StringBuilder();
+    private static void load(ImageView v, View placeholder, int px, Auth auth, String... sources) {
+        StringBuilder t = new StringBuilder().append(px).append('\n');
         for (String s : sources) t.append(s).append('\n');
         String tag = t.toString();
         Bitmap ready = null;
         for (String s : sources) {
             if (s.isEmpty() || BROKEN.contains(s)) continue;
-            ready = MEMORY.get(s);
+            ready = MEMORY.get(px + s);
             break; // a later source must not replace a better one that is still to load
         }
         if (ready == null && tag.equals(v.getTag()) && v.getDrawable() != null) return; // already showing the best one found
@@ -100,10 +107,10 @@ final class Images {
             if (!tag.equals(v.getTag())) return; // scrolled away
             for (String s : sources) {
                 if (s.isEmpty()) continue;
-                Bitmap b = MEMORY.get(s);
-                if (b == null) b = read(s, auth);
+                Bitmap b = MEMORY.get(px + s);
+                if (b == null) b = read(s, auth, px);
                 if (b == null) continue;
-                MEMORY.put(s, b);
+                MEMORY.put(px + s, b);
                 Bitmap done = b;
                 App.UI.post(() -> { if (tag.equals(v.getTag())) show(v, placeholder, done); });
                 return;
@@ -117,16 +124,16 @@ final class Images {
         placeholder.setVisibility(b == null ? View.VISIBLE : View.INVISIBLE);
     }
 
-    private static Bitmap read(String s, Auth auth) {
+    private static Bitmap read(String s, Auth auth, int px) {
         try {
             if (s.startsWith(FRAME)) {
                 File f = new File(s.substring(FRAME.length()));
                 if (f.exists()) DiskCache.touch(f);
-                return decode(f);
+                return decode(f, px);
             }
-            if (s.startsWith(RECORDING)) return recording(new File(s.substring(RECORDING.length())));
+            if (s.startsWith(RECORDING)) return recording(new File(s.substring(RECORDING.length())), px);
             if (BROKEN.contains(s)) return null;
-            Bitmap b = fetch(s, auth);
+            Bitmap b = fetch(s, auth, px);
             if (b == null) BROKEN.add(s);
             return b;
         } catch (Http.StatusException e) {
@@ -141,7 +148,7 @@ final class Images {
 
     private static File cache() { return new File(App.me.getCacheDir(), "logos"); }
 
-    private static Bitmap fetch(String source, Auth auth) throws IOException {
+    private static Bitmap fetch(String source, Auth auth, int px) throws IOException {
         if (source.startsWith("data:")) {
             int comma = source.indexOf(',');
             if (comma < 0 || !source.substring(0, comma).endsWith("base64")) return null;
@@ -160,7 +167,7 @@ final class Images {
             write(f, shrink(d));
             DISK.added(f);
         } else DiskCache.touch(f);
-        Bitmap b = decode(f);
+        Bitmap b = decode(f, px);
         if (b == null) f.delete();
         return b;
     }
@@ -173,7 +180,7 @@ final class Images {
         BitmapFactory.decodeByteArray(d, 0, d.length, o);
         int side = Math.max(o.outWidth, o.outHeight), s = 1;
         if (side <= 0) return d;
-        while (side / (s * 2) >= MAX_PX) s *= 2;
+        while (side / (s * 2) >= PAGE) s *= 2;
         o = new BitmapFactory.Options();
         o.inSampleSize = s;
         Bitmap b = BitmapFactory.decodeByteArray(d, 0, d.length, o);
@@ -189,14 +196,14 @@ final class Images {
         if (!tmp.renameTo(f)) throw new IOException("Écriture impossible");
     }
 
-    private static Bitmap decode(File f) {
+    private static Bitmap decode(File f, int px) {
         if (!f.exists()) return null;
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(f.getPath(), o);
         if (o.outWidth <= 1 || o.outHeight <= 1) return null; // not a picture, or an invisible dot
         int s = 1;
-        while (Math.max(o.outWidth, o.outHeight) / (s * 2) >= MAX_PX) s *= 2;
+        while (Math.max(o.outWidth, o.outHeight) / (s * 2) >= px) s *= 2;
         o = new BitmapFactory.Options();
         o.inSampleSize = s;
         return BitmapFactory.decodeFile(f.getPath(), o);
@@ -238,9 +245,9 @@ final class Images {
         return true;
     }
 
-    private static Bitmap recording(File dir) {
+    private static Bitmap recording(File dir, int px) {
         File thumb = new File(dir, "thumb.jpg");
-        if (thumb.exists()) return decode(thumb);
+        if (thumb.exists()) return decode(thumb, px);
         String key = RECORDING + dir.getPath();
         if (BROKEN.contains(key) || RecordService.isActive(dir)) return null;
         Recording r = Recording.read(dir);

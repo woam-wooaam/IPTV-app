@@ -21,6 +21,11 @@ public class DetailsTest {
     eq(Titles.parse("FR - Dark S01 E02 - Mensonges [VF]").episodeTitle, "Mensonges");
     List<Channel> g = Shows.group(Arrays.asList(ch("Dark S02E01"), ch("FR - Dark S01 E10"), ch("Dark S01E02"), ch("Lost 1x05"), ch("Dark (2017) S01E01")));
     eq(g.size(), 3); eq(g.get(0).name + g.get(0).episodes.size() + g.get(0).episodes.get(0).name + g.get(0).episodes.get(1).episode, "Dark3Dark S01E0210");
+    // The fast search for episodes must agree with the full one.
+    for (String n : new String[] {"FR - Dark S01 E02", "Dark.S01E02.MULTi.1080p", "La.Casa.de.Papel.S2E10", "Dark (2017) S02E08", "Lost s1ep5", "Lost S01.E05", "Class S", "Les 7 S1", "SOS E12", "X S01E02E03", "Lost 1x05", "S01E01", "Films E2 S3"}) {
+      Channel c = Shows.group(Arrays.asList(ch(n))).get(0); Titles w = Titles.parse(n);
+      eq(n + ":" + Titles.key(c.name) + c.episodes.get(0).season + "/" + c.episodes.get(0).episode, n + ":" + Titles.key(w.title + (w.year > 0 ? w.year : "")) + w.season + "/" + w.episode);
+    }
     List<Channel> big = new ArrayList<>(); for (int i = 0; i < 100000; i++) big.add(ch("FR - Série numéro " + i / 50 + "x (2019) S0" + (i % 5 + 1) + " E" + (i % 50))); long t0 = System.currentTimeMillis(); eq(Shows.group(big).size(), 2000); System.out.println("100 000 épisodes regroupés en " + (System.currentTimeMillis() - t0) + " ms");
     eq(Titles.score("Dune", 2021, "Dune", null, 1984) < 50, true); eq(Titles.score("Dune", 0, "Dune, première partie", "Dune: Part One", 2021) < 50, true); eq(Titles.score("Amélie", 0, "Amelie", null, 0), 80);
 

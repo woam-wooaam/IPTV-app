@@ -54,6 +54,32 @@ public final class Titles {
         return t;
     }
 
+    /** Fast search for "S01E02", "s1 e2", "S01.EP02": fills start, season and episode. */
+    static boolean mark(String s, int[] out) {
+        for (int i = 1, n = s.length(); i < n - 3; i++) {
+            char c = s.charAt(i);
+            if (c != 'S' && c != 's' || Character.isLetterOrDigit(s.charAt(i - 1))) continue;
+            int p = i + 1, season = 0, episode = 0, digits = 0;
+            while (p < n && digits < 2 && digit(s.charAt(p))) { season = season * 10 + s.charAt(p++) - '0'; digits++; }
+            if (digits == 0) continue;
+            for (int k = 0; k < 3 && p < n && " ._-".indexOf(s.charAt(p)) >= 0; k++) p++;
+            if (p >= n || s.charAt(p) != 'E' && s.charAt(p) != 'e') continue;
+            p++;
+            if (p < n && (s.charAt(p) == 'P' || s.charAt(p) == 'p')) p++;
+            if (p < n && s.charAt(p) == ' ') p++;
+            digits = 0;
+            while (p < n && digits < 4 && digit(s.charAt(p))) { episode = episode * 10 + s.charAt(p++) - '0'; digits++; }
+            if (digits == 0 || p < n && Character.isLetterOrDigit(s.charAt(p))) continue;
+            out[0] = i;
+            out[1] = season;
+            out[2] = episode;
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean digit(char c) { return c >= '0' && c <= '9'; }
+
     private static String strip(String s) { return s.replaceAll("\\s+", " ").replaceAll("^[\\s|:_–.-]+|[\\s|:_–-]+$", ""); }
 
     private static int number(String a, String b, String c) {

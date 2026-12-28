@@ -45,6 +45,9 @@ public final class Countries {
         Collections.sort(LONG_NAMES, (a, b) -> b.length() != a.length() ? b.length() - a.length() : a.compareTo(b));
     }
 
+    private static final String[] NONE = new String[0];
+    private static final Map<String, String> LABELS = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, String[]> single = new HashMap<>();
     private final Map<String, String> groupCache = new HashMap<>();
 
     /** Order of trust: explicit country, channel id suffix, category name, prefix in the title. */
@@ -59,6 +62,7 @@ public final class Countries {
                 String c = BY_NAME.get(Text.fold(tvgCountry.trim()));
                 if (c != null) out.add(c);
             }
+            if (out.size() == 1) return one(out.get(0));
             if (!out.isEmpty()) return out.toArray(new String[0]);
         }
         if (tvgId != null) {
@@ -67,7 +71,7 @@ public final class Countries {
             int dot = id.lastIndexOf('.');
             if (dot > 0 && id.length() - dot == 3) {
                 String c = code(id.substring(dot + 1));
-                if (c != null && !c.equals("TV")) return new String[] {c};
+                if (c != null && !c.equals("TV")) return one(c);
             }
         }
         String c = "";
@@ -79,7 +83,13 @@ public final class Countries {
             }
         }
         if (c.isEmpty() && name != null) c = fromText(name, false);
-        return c.isEmpty() ? new String[0] : new String[] {c};
+        return c.isEmpty() ? NONE : one(c);
+    }
+
+    private String[] one(String c) {
+        String[] a = single.get(c);
+        if (a == null) single.put(c, a = new String[] {c});
+        return a;
     }
 
     static String code(String s) {
@@ -122,9 +132,12 @@ public final class Countries {
     }
 
     public static String label(String code) {
-        if (code.equals("XK")) return "Kosovo";
-        String n = new Locale("", code).getDisplayCountry(Locale.FRENCH);
-        return n.isEmpty() ? code : n;
+        String known = LABELS.get(code);
+        if (known != null) return known;
+        String n = code.equals("XK") ? "Kosovo" : new Locale("", code).getDisplayCountry(Locale.FRENCH);
+        if (n.isEmpty()) n = code;
+        LABELS.put(code, n);
+        return n;
     }
 
     public static String flag(String code) {
