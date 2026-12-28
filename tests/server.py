@@ -1,7 +1,7 @@
 """Simulated IPTV server for RecorderTest: python3 server.py <media folder>
 The folder holds src.mp4, src.ts, ts/master.m3u8, ts/muxed.m3u8, fm/master.m3u8, aes/v.m3u8, drm.m3u8 and page.html, made with ffmpeg."""
 import http.server,io,time,os,sys,re
-T0=time.time(); ROOT=sys.argv[1]
+SEEN=set(); T0=time.time(); ROOT=sys.argv[1]
 class H(http.server.SimpleHTTPRequestHandler):
     protocol_version='HTTP/1.1'
     def __init__(s,*a,**k): super().__init__(*a,directory=ROOT,**k)
@@ -18,6 +18,11 @@ class H(http.server.SimpleHTTPRequestHandler):
             d=open(ROOT+'/src.mp4','rb').read(); r=s.headers.get('Range'); o=int(re.findall(r'\d+',r)[0]) if r else 0
             s.send_response(206 if r else 200); s.send_header('Content-Length',str(len(d)-o)); s.end_headers()
             s.wfile.write(d[o:] if r else d[:len(d)//2]); s.wfile.flush(); s.close_connection=True; return
+        if p=='/flaky/v.m3u8':  # every segment breaks halfway the first time
+            b=open(ROOT+'/ts/v.m3u8','rb').read(); s.send_response(200); s.send_header('Content-Length',str(len(b))); s.end_headers(); s.wfile.write(b); return
+        if p.startswith('/flaky/'):
+            d=open(ROOT+'/ts/'+p[7:],'rb').read(); s.send_response(200); s.send_header('Content-Length',str(len(d))); s.end_headers(); again=p in SEEN; SEEN.add(p)
+            s.wfile.write(d if again else d[:len(d)//2]); s.wfile.flush(); s.close_connection=not again; return
         if p=='/stream':     # endless live TS over HTTP
             d=open(ROOT+'/src.ts','rb').read(); s.send_response(200); s.send_header('Connection','close'); s.end_headers()
             try:

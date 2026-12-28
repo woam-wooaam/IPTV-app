@@ -78,7 +78,7 @@ public final class RecordService extends Service {
         Job j = new Job();
         j.info = r;
         j.url = ch.url;
-        j.recorder = new StreamRecorder(ch.url, ch.userAgent, ch.referrer, ch.auth, r.dir, minutes * 60000L);
+        j.recorder = new StreamRecorder(ch.url, ch.userAgent, ch.referrer, ch.auth, r.dir, minutes * 60000L, Ui.isTv(c) ? 4_000_000 : 15_000_000);
         synchronized (JOBS) { JOBS.put(r.dir.getPath(), j); }
         try { r.save(); } catch (IOException e) {
             synchronized (JOBS) { JOBS.remove(r.dir.getPath()); }
@@ -134,6 +134,8 @@ public final class RecordService extends Service {
         wake.acquire();
         wifi.acquire();
         new Thread(() -> {
+            // Below the screen and the video, but not so low that a live stream falls behind.
+            android.os.Process.setThreadPriority(5);
             j.recorder.run();
             Recording r = j.info;
             r.bytes = j.recorder.bytes();

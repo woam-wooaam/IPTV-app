@@ -23,6 +23,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 import fr.moniptv.core.Channel;
 import fr.moniptv.core.Details;
+import fr.moniptv.core.History;
+import fr.moniptv.core.Text;
 import fr.moniptv.core.Titles;
 import java.io.File;
 import java.io.IOException;
@@ -66,6 +68,12 @@ public final class DetailActivity extends Activity {
         super.onStart();
         RecordService.LISTENERS.add(jobs);
         if (content != null) updateButtons();
+    }
+
+    /** Back from the player: the place has moved. */
+    @Override protected void onRestart() {
+        super.onRestart();
+        if (content != null) build();
     }
 
     @Override protected void onStop() {
@@ -195,7 +203,9 @@ public final class DetailActivity extends Activity {
 
     private View buttons(boolean wide) {
         Channel first = series() ? next() : content;
-        String play = !series() ? "Lire" : first.season + first.episode > 0 ? "Lire " + label(first) : "Lire";
+        History.Entry place = App.me.library.history.get(first.url);
+        boolean begun = place != null && place.position > 0;
+        String play = (begun ? "Reprendre" : "Lire") + (series() && first.season + first.episode > 0 ? " " + label(first) : "") + (begun ? " à " + Text.clock(place.position) : "");
         TextView a = Ui.button(this, play, R.drawable.ic_play, v -> play(first));
         a.setBackground(Ui.states(this, Ui.ACCENT, 12));
         a.setTextColor(Ui.ON_ACCENT);
@@ -206,6 +216,9 @@ public final class DetailActivity extends Activity {
             a.setCompoundDrawables(Ui.icon(this, R.drawable.ic_play, on ? Ui.TEXT : Ui.ON_ACCENT, 22), null, null, null);
         });
         a.setTag("play");
+        TextView start = Ui.button(this, "Depuis le début", R.drawable.ic_replay, v -> play(first, true));
+        start.setTag("start");
+        start.setVisibility(begun ? View.VISIBLE : View.GONE);
         TextView b = Ui.button(this, "Bande-annonce", R.drawable.ic_movie, v -> trailer());
         b.setTag("trailer");
         recordButton = Ui.button(this, "", R.drawable.ic_record, v -> record());
@@ -214,7 +227,7 @@ public final class DetailActivity extends Activity {
         favoriteButton = Ui.button(this, "", R.drawable.ic_star_border, v -> { App.me.library.toggleFavorite(content); updateButtons(); });
         favoriteButton.setTag("favorite");
         LinearLayout row = Ui.box(this, false);
-        for (View v : new View[] {a, b, recordButton, favoriteButton}) row.addView(v, Ui.margin(Ui.lp(-2, -2, 0), 0, 0, dp(8), 0));
+        for (View v : new View[] {a, start, b, recordButton, favoriteButton}) row.addView(v, Ui.margin(Ui.lp(-2, -2, 0), 0, 0, dp(8), 0));
         HorizontalScrollView s = new HorizontalScrollView(this);
         s.setHorizontalScrollBarEnabled(false);
         s.addView(row);
@@ -263,9 +276,14 @@ public final class DetailActivity extends Activity {
         return "S" + (c.season < 10 ? "0" : "") + c.season + (c.episode == 0 ? "" : "E" + (c.episode < 10 ? "0" : "") + c.episode);
     }
 
+    private String last() {
+        History.Entry e = App.me.library.history.ofShow(content.url);
+        return e != null ? e.url : prefs().getString("last:" + content.url, "");
+    }
+
     /** The episode opened last, or the first one. */
     private Channel next() {
-        String last = prefs().getString("last:" + content.url, "");
+        String last = last();
         for (Channel c : content.episodes) if (c.url.equals(last)) return c;
         for (Channel c : content.episodes) if (c.season > 0) return c;
         return content.episodes.get(0);
@@ -305,7 +323,7 @@ public final class DetailActivity extends Activity {
         View f = getCurrentFocus();
         Object tag = f == null ? null : f.getTag();
         episodeList.removeAllViews();
-        String last = prefs().getString("last:" + content.url, "");
+        String last = last();
         for (Channel c : content.episodes) {
             if (c.season != season) continue;
             String extra = Titles.parse(c.name).episodeTitle, code = label(c);
@@ -328,11 +346,13 @@ public final class DetailActivity extends Activity {
         m.show();
     }
 
-    private void play(Channel c) {
+    private void play(Channel c) { play(c, false); }
+
+    private void play(Channel c, boolean restart) {
         List<Channel> q = series() ? content.episodes : Collections.singletonList(c);
         if (series()) prefs().edit().putString("last:" + content.url, c.url).apply();
         PlayerActivity.queue = q;
-        startActivity(new Intent(this, PlayerActivity.class).putExtra("index", q.indexOf(c)));
+        startActivity(new Intent(this, PlayerActivity.class).putExtra("index", q.indexOf(c)).putExtra("restart", restart));
     }
 
     // ---- Trailer ----

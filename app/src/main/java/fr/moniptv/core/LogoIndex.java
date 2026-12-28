@@ -46,7 +46,6 @@ public final class LogoIndex {
         c = header(r);
         while (row(r, f)) {
             String id = at(f, c, "id").toLowerCase(Locale.ROOT);
-            if (!byId.containsKey(id)) continue;
             String country = at(f, c, "country");
             countryOf.put(id, country.equals("UK") ? "GB" : country);
             name(at(f, c, "name"), id);
@@ -75,11 +74,26 @@ public final class LogoIndex {
         if (ids == null) return null;
         String found = null;
         for (String id : ids) {
-            if (c.countries.length > 0 && !c.inCountry(countryOf.get(id))) continue;
+            if (!byId.containsKey(id) || c.countries.length > 0 && !c.inCountry(countryOf.get(id))) continue;
             if (found != null) return c.countries.length > 0 ? byId.get(found).url : null; // same name in several countries
             found = id;
         }
         return found == null ? null : byId.get(found).url;
+    }
+
+    /** Country of a live channel known by its name in one country only, or null. */
+    public String country(Channel c) {
+        if (c.type != Channel.LIVE) return null;
+        String k = key(c.name);
+        List<String> ids = k.length() < 3 ? null : byName.get(k);
+        if (ids == null) return null;
+        String found = null;
+        for (String id : ids) {
+            String n = countryOf.get(id);
+            if (n == null || n.isEmpty() || found != null && !found.equals(n)) return null;
+            found = n;
+        }
+        return found;
     }
 
     /** "|FR| TF1 FHD [backup]" and "TF1" give the same key. */

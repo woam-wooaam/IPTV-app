@@ -17,6 +17,8 @@ public final class Channel {
     public int type = LIVE;
     /** For an entry that stands for a whole series: its episodes in order. Null otherwise. */
     public java.util.List<Channel> episodes;
+    /** For an episode: address of the entry of its series. Null otherwise. */
+    public String show;
     /** 0 when unknown. */
     public int season, episode;
     public String userAgent;

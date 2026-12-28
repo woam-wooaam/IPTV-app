@@ -1,4 +1,4 @@
-- Application plus légère, surtout sur Android TV avec une grande liste
-- Chaînes affichées sans attendre le classement des séries
-- Filtres et recherche ne bloquent plus l'écran
-- Moins de mémoire utilisée par les vignettes et pendant la lecture
+- Section « Reprendre » : films, épisodes et enregistrements repartent où ils ont été arrêtés ; l'épisode suivant est proposé
+- Pays bien mieux reconnus : catégories, drapeaux, langues, lignes de séparation, base publique
+- Section, pays et catégorie gardés pour le prochain lancement
+- Enregistrement beaucoup plus léger pour les box TV

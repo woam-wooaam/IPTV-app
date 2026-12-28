@@ -32,6 +32,7 @@ import android.widget.Toast;
 import fr.moniptv.core.Access;
 import fr.moniptv.core.Channel;
 import fr.moniptv.core.Countries;
+import fr.moniptv.core.History;
 import fr.moniptv.core.Text;
 import java.io.File;
 import java.io.FileInputStream;
@@ -49,9 +50,10 @@ import java.util.Map;
 import java.util.Set;
 
 public final class MainActivity extends Activity {
-    private static final int LIVE = 0, MOVIES = 1, SERIES = 2, FAVORITES = 3, RECORDINGS = 4;
-    private static final String[] SECTIONS = {"Direct", "Films", "Séries", "Favoris", "Enregistrements"};
-    private static final int[] ICONS = {R.drawable.ic_tv, R.drawable.ic_movie, R.drawable.ic_playlist, R.drawable.ic_star, R.drawable.ic_record};
+    private static final int LIVE = 0, MOVIES = 1, SERIES = 2, FAVORITES = 3, RECORDINGS = 4, RESUME = 5;
+    private static final String[] SECTIONS = {"Direct", "Films", "Séries", "Favoris", "Enregistrements", "Reprendre"};
+    private static final int[] ICONS = {R.drawable.ic_tv, R.drawable.ic_movie, R.drawable.ic_playlist, R.drawable.ic_star, R.drawable.ic_record, R.drawable.ic_history};
+    private static final int[] ORDER = {LIVE, MOVIES, SERIES, RESUME, FAVORITES, RECORDINGS};
     private static final String NONE = "-";
     private static final int PICK_FILE = 1, ASK_NOTIFICATIONS = 2, ASK_STORAGE = 3;
 
@@ -94,6 +96,8 @@ public final class MainActivity extends Activity {
         super.onCreate(b);
         lib = App.me.library;
         country = lib.prefs().getString("country", "");
+        section = Math.max(0, Math.min(SECTIONS.length - 1, lib.prefs().getInt("section", LIVE)));
+        group = lib.prefs().getString("group", "");
         if (b != null) {
             section = b.getInt("section");
             group = b.getString("group", "");
@@ -218,7 +222,7 @@ public final class MainActivity extends Activity {
             LinearLayout rail = Ui.box(this, true);
             rail.setPadding(side, dp(tv ? 24 : 16), dp(12), dp(16));
             rail.addView(brand(), Ui.margin(Ui.lp(-1, -2, 0), dp(6), 0, 0, dp(16)));
-            for (TextView t : tabs) rail.addView(t, Ui.margin(Ui.lp(-1, -2, 0), 0, 0, 0, dp(6)));
+            for (int n : ORDER) rail.addView(tabs[n], Ui.margin(Ui.lp(-1, -2, 0), 0, 0, 0, dp(6)));
             rail.addView(new View(this), Ui.lp(1, 0, 1));
             rail.addView(playlistButton, Ui.lp(-1, -2, 0));
             ScrollView scroll = new ScrollView(this);
@@ -244,7 +248,7 @@ public final class MainActivity extends Activity {
             top.addView(playlistButton, Ui.lp(-2, -2, 0));
             root.addView(top, Ui.lp(-1, -2, 0));
             LinearLayout row = Ui.box(this, false);
-            for (TextView t : tabs) row.addView(t, Ui.margin(Ui.lp(-2, -2, 0), 0, 0, dp(6), 0));
+            for (int n : ORDER) row.addView(tabs[n], Ui.margin(Ui.lp(-2, -2, 0), 0, 0, dp(6), 0));
             HorizontalScrollView hs = new HorizontalScrollView(this);
             hs.setHorizontalScrollBarEnabled(false);
             hs.addView(row);
@@ -283,7 +287,7 @@ public final class MainActivity extends Activity {
     }
 
     /** Films and series are shown as posters, everything else as rows. */
-    private boolean posters() { return section == MOVIES || section == SERIES; }
+    private boolean posters() { return section == MOVIES || section == SERIES || section == RESUME; }
 
     /** A copy of the current choices, usable on another thread. */
     private final class Filter {
@@ -301,14 +305,33 @@ public final class MainActivity extends Activity {
         /** Everything in the section before the filters. Series appear once, not once per episode. */
         List<Channel> items() {
             if (section == SERIES) return shows;
+            if (section == RESUME) return resume();
             List<Channel> l = new ArrayList<>();
             for (Channel c : channels) if (section == FAVORITES ? favorites.contains(c.url) : c.type == section) l.add(c);
             if (section == FAVORITES) for (Channel c : shows) if (favorites.contains(c.url)) l.add(c);
             return l;
         }
 
-        boolean inCountry(Channel c) { return country.isEmpty() || (country.equals(NONE) ? c.countries.length == 0 : c.inCountry(country)); }
-        boolean inGroup(Channel c) { return group.isEmpty() || (group.equals(NONE) ? c.groups.length == 0 : c.inGroup(group)); }
+        /** The playlist's own entries when they are still there, otherwise what the history kept. */
+        private List<Channel> resume() {
+            Map<String, Channel> known = new HashMap<>();
+            List<History.Entry> l = lib.history.list();
+            for (History.Entry e : l) known.put(e.url, null);
+            for (Channel c : channels) if (c.type != Channel.LIVE && known.containsKey(c.url)) known.put(c.url, c);
+            List<Channel> out = new ArrayList<>();
+            for (History.Entry e : l) {
+                if (e.url.startsWith("file:")) {
+                    String path = Uri.parse(e.url).getPath();
+                    if (path == null || !new File(path).exists()) continue; // recording deleted, or USB drive unplugged
+                }
+                Channel c = known.get(e.url);
+                out.add(c != null ? c : e.channel());
+            }
+            return out;
+        }
+
+        boolean inCountry(Channel c) { return section == RESUME || country.isEmpty() || (country.equals(NONE) ? c.countries.length == 0 : c.inCountry(country)); }
+        boolean inGroup(Channel c) { return section == RESUME || group.isEmpty() || (group.equals(NONE) ? c.groups.length == 0 : c.inGroup(group)); }
     }
 
     private void refresh() {
@@ -321,7 +344,8 @@ public final class MainActivity extends Activity {
         if (grid.getNumColumns() != columns) grid.setNumColumns(columns);
         Library.Playlist p = lib.active();
         playlistButton.setText(p == null ? "Ajouter une liste" : p.name);
-        filters.setVisibility(section == RECORDINGS ? View.GONE : View.VISIBLE);
+        lib.prefs().edit().putInt("section", section).putString("group", group).apply(); // for the next start
+        filters.setVisibility(section == RECORDINGS || section == RESUME ? View.GONE : View.VISIBLE);
         countryButton.setText(country.isEmpty() ? "Tous les pays" : country.equals(NONE) ? "Sans pays" : Countries.flag(country) + "  " + Countries.label(country));
         countryButton.setTextColor(country.isEmpty() ? Ui.TEXT : Ui.ACCENT);
         groupButton.setText(group.isEmpty() ? "Toutes catégories" : group.equals(NONE) ? "Sans catégorie" : group);
@@ -332,7 +356,7 @@ public final class MainActivity extends Activity {
             return;
         }
 
-        String wanted = lib.version + "\n" + section + "\n" + country + "\n" + group + "\n" + query;
+        String wanted = lib.version + "\n" + lib.history.version() + "\n" + section + "\n" + country + "\n" + group + "\n" + query;
         if (wanted.equals(shownFor)) {
             adapter.notifyDataSetChanged();
             describe();
@@ -345,23 +369,35 @@ public final class MainActivity extends Activity {
             if (number != filterNumber) return; // a newer request is waiting
             List<Channel> l = new ArrayList<>();
             for (Channel c : f.items()) if (f.inCountry(c) && f.inGroup(c) && (q.isEmpty() || c.searchKey().contains(q))) l.add(c);
+            boolean gone = l.isEmpty() && !f.group.isEmpty() && !f.channels.isEmpty() && !(f.section == SERIES && f.shows.isEmpty());
+            if (gone) for (Channel c : f.items()) if (f.inGroup(c)) { gone = false; break; }
+            boolean forgotten = gone;
             App.UI.post(() -> {
                 if (number != filterNumber || section == RECORDINGS) return;
                 shown = l;
                 shownFor = wanted;
+                if (forgotten) { // remembered from another list, or renamed by the provider
+                    group = "";
+                    refresh();
+                    return;
+                }
                 adapter.notifyDataSetChanged();
                 if (toTop) { toTop = false; grid.setSelection(0); }
                 describe();
             });
         });
-        if (lib.loading || lib.active() == null || lib.error != null) describe();
+        if (section != RESUME && (lib.loading || lib.active() == null || lib.error != null)) describe();
     }
 
     /** Counter and message under the filters. */
     private void describe() {
         Library.Playlist p = lib.active();
         counter.setText(lib.channels.isEmpty() ? "" : String.format(Locale.FRENCH, shown.size() > 1 ? "%,d contenus" : "%,d contenu", shown.size()));
-        if (lib.loading) say("Chargement de la liste…", null, null, true);
+        if (section == RESUME) {
+            counter.setText(shown.isEmpty() ? "" : shown.size() > 1 ? shown.size() + " contenus commencés" : "1 contenu commencé");
+            if (shown.isEmpty()) say(query.isEmpty() ? "Rien à reprendre. Un film, un épisode ou un enregistrement arrêté avant la fin apparaîtra ici." : "Aucun résultat.", null, null, false);
+            else say(null, null, null, false);
+        } else if (lib.loading) say("Chargement de la liste…", null, null, true);
         else if (p == null) say("Ajoute une liste de chaînes (lien M3U ou fichier) pour commencer.", "Ajouter une liste", this::addPlaylist, false);
         else if (lib.error != null && lib.loginProblem) say(lib.error, "Saisir l'identifiant", () -> editLink(p), false);
         else if (lib.error != null) say(lib.error, "Réessayer", () -> lib.load(true), false);
@@ -484,7 +520,7 @@ public final class MainActivity extends Activity {
 
     // ---- Items ----
 
-    private static final class Holder { ImageView logo, star; TextView letter, name, sub; }
+    private static final class Holder { ImageView logo, star; TextView letter, name, sub; ProgressBar bar; }
 
     private final BaseAdapter adapter = new BaseAdapter() {
         @Override public int getCount() { return section == RECORDINGS ? recordings.size() : shown.size(); }
@@ -527,6 +563,14 @@ public final class MainActivity extends Activity {
                 if (c.episodes != null) b.append(b.length() > 0 ? " · " : "").append(c.episodes.size()).append(c.episodes.size() > 1 ? " épisodes" : " épisode");
                 for (String k : c.groups) b.append(b.length() > 0 ? " · " : "").append(k);
                 sub = b.toString();
+                History.Entry e = c.type == Channel.LIVE && section != RESUME ? null : lib.history.get(c.url);
+                if (section == RESUME && e != null) {
+                    sub = e.duration == 0 ? "Épisode suivant" : "Reste " + Text.clock(e.duration - e.position);
+                }
+                if (h.bar != null) {
+                    h.bar.setVisibility(e != null && e.duration > 0 ? View.VISIBLE : View.GONE);
+                    if (e != null) h.bar.setProgress(e.percent());
+                }
                 if (RecordService.byUrl(c.url) != null) { mark = R.drawable.ic_record; red = true; }
                 else if (lib.isFavorite(c)) mark = R.drawable.ic_star;
             }
@@ -557,6 +601,12 @@ public final class MainActivity extends Activity {
         h.logo = new ImageView(this);
         h.logo.setScaleType(ImageView.ScaleType.CENTER_CROP);
         f.addView(h.logo, new FrameLayout.LayoutParams(-1, -1));
+        h.bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        h.bar.setMax(100);
+        h.bar.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        h.bar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xCC000000));
+        h.bar.setVisibility(View.GONE);
+        f.addView(h.bar, new FrameLayout.LayoutParams(-1, dp(10), Gravity.BOTTOM));
         h.star = new ImageView(this);
         FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP | Gravity.RIGHT);
         sp.setMargins(0, dp(5), dp(5), 0);
@@ -602,8 +652,16 @@ public final class MainActivity extends Activity {
             if (i < recordings.size()) play(recordings.get(i));
         } else if (i < shown.size()) {
             Channel c = shown.get(i);
-            if (c.type == Channel.LIVE) playNow(i); else page(c);
+            if (section == RESUME) resume(c, false); else if (c.type == Channel.LIVE) playNow(i); else page(c);
         }
+    }
+
+    /** Series keep their list of episodes, so that the next one can follow. */
+    private void resume(Channel c, boolean restart) {
+        List<Channel> q = Collections.singletonList(c);
+        if (c.show != null) for (Channel s : lib.shows) if (s.url.equals(c.show) && s.episodes.contains(c)) { q = s.episodes; break; }
+        PlayerActivity.queue = q;
+        startActivity(new Intent(this, PlayerActivity.class).putExtra("index", q.indexOf(c)).putExtra("restart", restart));
     }
 
     private void playNow(int i) {
@@ -626,6 +684,7 @@ public final class MainActivity extends Activity {
         Channel c = new Channel();
         c.name = r.title;
         c.url = u.toString();
+        c.logo = r.logo;
         PlayerActivity.queue = Collections.singletonList(c);
         startActivity(new Intent(this, PlayerActivity.class).putExtra("index", 0));
     }
@@ -647,6 +706,16 @@ public final class MainActivity extends Activity {
         }
         if (i >= shown.size()) return;
         Channel c = shown.get(i);
+        if (section == RESUME) {
+            Ui.Menu m = new Ui.Menu(this, c.name).add("Reprendre", () -> resume(c, false)).add("Lire depuis le début", () -> resume(c, true));
+            if (!c.url.startsWith("file:")) m.add("Ouvrir la fiche", () -> page(c));
+            m.add("Retirer de cette liste", () -> {
+                lib.history.remove(c);
+                App.IO.execute(lib.history::save);
+                refresh();
+            }).show();
+            return;
+        }
         RecordService.Job j = RecordService.byUrl(c.url);
         Ui.Menu m = new Ui.Menu(this, c.name);
         if (c.type != Channel.LIVE) m.add("Ouvrir la fiche", () -> page(c));
@@ -677,7 +746,7 @@ public final class MainActivity extends Activity {
         int i = grid.getSelectedItemPosition();
         if (grid.hasFocus() && i >= 0) {
             if (code == KeyEvent.KEYCODE_MENU) { menu(i); return true; }
-            if (code == KeyEvent.KEYCODE_MEDIA_RECORD && section != RECORDINGS && i < shown.size() && shown.get(i).episodes == null) { record(this, shown.get(i)); return true; }
+            if (code == KeyEvent.KEYCODE_MEDIA_RECORD && section != RECORDINGS && section != RESUME && i < shown.size() && shown.get(i).episodes == null) { record(this, shown.get(i)); return true; }
         }
         return super.onKeyDown(code, e);
     }

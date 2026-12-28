@@ -72,6 +72,11 @@ final class Images {
     }
 
     static void load(ImageView v, View placeholder, Channel c, int px) {
+        if (c.url.startsWith("file:")) {
+            String path = android.net.Uri.parse(c.url).getPath();
+            load(v, placeholder, px, null, RECORDING + new File(path == null ? "" : path).getParent(), c.logo);
+            return;
+        }
         String frame = frameFile(c.episodes == null ? c.url : c.episodes.get(0).url).getPath();
         load(v, placeholder, px, c.auth, c.logo, c.spareLogo, c.type == Channel.LIVE ? "" : posters().getString(c.url, ""), FRAME + frame);
     }

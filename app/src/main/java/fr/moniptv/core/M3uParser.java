@@ -27,6 +27,7 @@ public final class M3uParser {
         Map<String, String> attrs = new HashMap<>();
         String title = null, extGroup = null, ua = null, ref = null, line;
         boolean sawHeader = false;
+        String under = "";
         while ((line = r.readLine()) != null) {
             line = line.trim();
             if (!line.isEmpty() && line.charAt(0) == '\uFEFF') line = line.substring(1).trim();
@@ -56,13 +57,57 @@ public final class M3uParser {
             if (!sawHeader && out.isEmpty() && (line.startsWith("<") || line.startsWith("{")))
                 throw new IOException("Ce lien ne renvoie pas une liste M3U.");
             if (line.contains("://")) {
-                Channel c = build(line, title, attrs, extGroup, ua, ref);
-                if (c != null) out.add(c);
+                String header = title == null ? null : header(title);
+                if (header != null) {
+                    under = countries.category(header); // "##### FRANCE #####" announces the channels that follow
+                } else {
+                    Channel c = build(line, title, attrs, extGroup, ua, ref);
+                    if (c != null) {
+                        if (c.countries.length == 0 && !under.isEmpty()) c.countries = countries.one(under);
+                        out.add(c);
+                    }
+                }
             }
             title = null; extGroup = null; ua = null; ref = null;
             attrs.clear();
         }
+        spread(out);
         return out;
+    }
+
+    /** Text of a decorative line such as "=== SPORT ===", or null for a real channel. */
+    static String header(String t) {
+        int a = 0, b = t.length();
+        while (a < b && !Character.isLetterOrDigit(t.charAt(a)) && t.charAt(a) != '|' && t.charAt(a) != '[' && t.charAt(a) != '(') a++;
+        while (b > a && !Character.isLetterOrDigit(t.charAt(b - 1)) && t.charAt(b - 1) != '|' && t.charAt(b - 1) != ']' && t.charAt(b - 1) != ')') b--;
+        String left = t.substring(0, a).replace(" ", ""), right = t.substring(b).replace(" ", "");
+        return left.length() >= 2 && right.length() >= 2 && left.charAt(0) == right.charAt(right.length() - 1) && left.charAt(0) < 0xD800 ? t.substring(a, b).trim() : null;
+    }
+
+    /** When nearly every entry of a category is from one country, the unlabelled ones are too. */
+    private void spread(List<Channel> all) {
+        Map<String[], Map<String, Integer>> seen = new java.util.IdentityHashMap<>();
+        for (Channel c : all) {
+            if (c.groups.length == 0) continue;
+            Map<String, Integer> m = seen.get(c.groups);
+            if (m == null) seen.put(c.groups, m = new HashMap<>());
+            String k = c.countries.length == 0 ? "" : c.countries[0];
+            Integer n = m.get(k);
+            m.put(k, n == null ? 1 : n + 1);
+        }
+        Map<String[], String> main = new java.util.IdentityHashMap<>();
+        for (Map.Entry<String[], Map<String, Integer>> e : seen.entrySet()) {
+            int known = 0, best = 0, none = 0;
+            String top = "";
+            for (Map.Entry<String, Integer> k : e.getValue().entrySet()) {
+                if (k.getKey().isEmpty()) { none = k.getValue(); continue; }
+                known += k.getValue();
+                if (k.getValue() > best) { best = k.getValue(); top = k.getKey(); }
+            }
+            if (none > 0 && known >= 5 && known >= none && best * 10 >= known * 9) main.put(e.getKey(), top);
+        }
+        if (main.isEmpty()) return;
+        for (Channel c : all) if (c.countries.length == 0 && main.containsKey(c.groups)) c.countries = countries.one(main.get(c.groups));
     }
 
     private Channel build(String url, String title, Map<String, String> a, String extGroup, String ua, String ref) {
@@ -101,7 +146,7 @@ public final class M3uParser {
         c.referrer = first(ref, a.get("http-referrer"), a.get("referrer"));
         String g = first(a.get("group-title"), extGroup, null);
         c.groups = groups(g);
-        c.countries = countries.detect(a.get("tvg-country"), a.get("tvg-id"), g, name);
+        c.countries = countries.detect(a.get("tvg-country"), a.get("tvg-language"), a.get("tvg-id"), g, name);
         c.type = type(lower, name, vod(g));
         return c;
     }

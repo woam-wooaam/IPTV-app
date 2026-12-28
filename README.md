@@ -7,7 +7,8 @@ Lecteur IPTV pour téléphone Android et Android TV (Android 7 ou plus récent).
 - Listes M3U / M3U Plus : lien, fichier, ou deux listes publiques proposées
 - Identifiant et mot de passe : serveur Xtream (l'adresse seule suffit, l'app construit `get.php`) ou lien M3U protégé (HTTP Basic)
 - Classement : Direct, Films, Séries, Favoris, puis par catégorie
-- Filtre par pays (lu dans `tvg-country`, `tvg-id`, le nom de catégorie ou un préfixe comme `FR |`)
+- Reprise des films, épisodes et enregistrements arrêtés avant la fin
+- Filtre par pays, région ou langue : `tvg-country`, `tvg-id`, `tvg-language`, catégorie (`FR FILMS`, `EU | FR | SPORT`, drapeaux), préfixe du titre, lignes de séparation, catégorie voisine, puis base publique ; section et filtres gardés au prochain lancement
 - Son Dolby (AC3, E-AC3, TrueHD), DTS et MPEG décodé dans l'application, quel que soit l'appareil
 - Vignettes : image de la liste, sinon base publique iptv-org (CC0), sinon image prise pendant la lecture ; enregistrements illustrés par une image de la vidéo
 - Fiche pour chaque film et série : résumé, affiche, casting, note, bande-annonce YouTube, épisodes par saison. Sources : TMDB (clé personnelle gratuite, à saisir dans l'application), fournisseur Xtream, Wikipédia

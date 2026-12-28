@@ -50,6 +50,7 @@ import com.google.android.exoplayer2.util.MimeTypes;
 import com.google.android.exoplayer2.video.VideoListener;
 import fr.moniptv.core.Channel;
 import fr.moniptv.core.Countries;
+import fr.moniptv.core.History;
 import fr.moniptv.core.Http;
 import fr.moniptv.core.Text;
 import java.io.File;
@@ -72,6 +73,9 @@ public final class PlayerActivity extends Activity implements Player.EventListen
     private boolean triedOther;
     private int retries;
     private long resumeAt;
+    /** Ignore the saved place, once. */
+    private boolean restart;
+    private long savedAt;
     private int fit;
     private float ratio;
     private boolean dragging;
@@ -81,7 +85,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
     private View overlay;
     private LinearLayout seekRow;
     private TextView title, subtitle, cuesView, problem, position, total, live, recordLabel;
-    private ImageView playButton, favoriteButton, recordButton, previousButton, nextButton;
+    private ImageView playButton, favoriteButton, recordButton, previousButton, nextButton, restartButton;
     private ProgressBar spinner;
     private SeekBar seek;
 
@@ -97,27 +101,52 @@ public final class PlayerActivity extends Activity implements Player.EventListen
                 updateProgress();
                 updateRecord();
             }
+            if (++seconds % 10 == 0 && player != null && player.isPlaying()) savePlace(false);
             App.UI.postDelayed(this, 1000);
         }
     };
+    private int seconds;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         if (queue == null || queue.isEmpty()) { finish(); return; }
         index = b != null ? b.getInt("index") : getIntent().getIntExtra("index", 0);
         index = Math.max(0, Math.min(index, queue.size() - 1));
-        if (b != null) resumeAt = b.getLong("position");
+        restart = b == null && getIntent().getBooleanExtra("restart", false);
         fit = App.me.library.prefs().getInt("fit", 0);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         build();
         channel = queue.get(index);
         showChannel();
+        findPlace();
+    }
+
+    /** Contents with a beginning and an end: everything but live channels. */
+    private boolean resumable() { return channel.type != Channel.LIVE || isLocal(); }
+
+    private void findPlace() {
+        History.Entry e = resumable() && !restart ? App.me.library.history.get(channel.url) : null;
+        restart = false;
+        resumeAt = e == null ? 0 : e.position;
+        if (resumeAt > 0) Toast.makeText(this, "Reprise à " + Text.clock(resumeAt), Toast.LENGTH_SHORT).show();
+        savedAt = System.currentTimeMillis();
+    }
+
+    /** Remembers where the content is. The disk is written when leaving it, and once a minute. */
+    private void savePlace(boolean leaving) {
+        if (player == null || !resumable() || isLive() || player.getPlaybackState() == Player.STATE_IDLE) return;
+        History h = App.me.library.history;
+        boolean chained = channel.show != null && index + 1 < queue.size() && channel.show.equals(queue.get(index + 1).show);
+        h.update(channel, player.getPlaybackState() == Player.STATE_ENDED ? player.getDuration() : player.getCurrentPosition(), player.getDuration(), chained ? queue.get(index + 1) : null);
+        if (leaving || System.currentTimeMillis() - savedAt > 60_000) {
+            savedAt = System.currentTimeMillis();
+            App.IO.execute(h::save);
+        }
     }
 
     @Override protected void onSaveInstanceState(Bundle b) {
         super.onSaveInstanceState(b);
         b.putInt("index", index);
-        b.putLong("position", resumeAt);
     }
 
     @Override protected void onStart() {
@@ -134,6 +163,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
     @Override protected void onStop() {
         super.onStop();
         if (player != null) {
+            savePlace(true);
             resumeAt = isLive() ? 0 : Math.max(0, player.getCurrentPosition());
             player.release();
             player = null;
@@ -200,6 +230,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
 
     private void zap(int step) {
         if (queue.size() < 2 || player == null) return;
+        savePlace(true);
         index = (index + step + queue.size()) % queue.size();
         channel = queue.get(index);
         App.UI.removeCallbacks(retry);
@@ -209,7 +240,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
         kind = AUTO;
         triedOther = false;
         retries = 0;
-        resumeAt = 0;
+        findPlace();
         ratio = 0;
         cuesView.setVisibility(View.GONE);
         player.stop(true);
@@ -258,6 +289,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
             App.UI.removeCallbacks(picture);
             App.UI.postDelayed(picture, 6000);
         } else if (state == Player.STATE_ENDED) {
+            savePlace(true);
             if (channel.type == Channel.LIVE && !isLocal() && player.getDuration() == C.TIME_UNSET) again(null);
             else showControls(true);
         }
@@ -503,6 +535,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
         nextButton.setVisibility(many);
         favoriteButton.setVisibility(online);
         recordButton.setVisibility(online);
+        restartButton.setVisibility(resumable() ? View.VISIBLE : View.GONE);
         problem.setVisibility(View.GONE);
         updateFavorite();
         updateRecord();
@@ -639,6 +672,12 @@ public final class PlayerActivity extends Activity implements Player.EventListen
         previousButton = Ui.iconButton(this, R.drawable.ic_previous, "Chaîne précédente", v -> zap(-1));
         playButton = Ui.iconButton(this, R.drawable.ic_pause, "Lecture ou pause", v -> playPause());
         nextButton = Ui.iconButton(this, R.drawable.ic_next, "Chaîne suivante", v -> zap(1));
+        restartButton = Ui.iconButton(this, R.drawable.ic_replay, "Reprendre au début", v -> {
+            if (player == null || isLive()) return;
+            player.seekTo(0);
+            player.setPlayWhenReady(true);
+            showControls(true);
+        });
         recordButton = Ui.iconButton(this, R.drawable.ic_record, "Enregistrer", v -> record());
         recordButton.setImageTintList(android.content.res.ColorStateList.valueOf(Ui.REC));
         favoriteButton = Ui.iconButton(this, R.drawable.ic_star_border, "Favori", v -> {
@@ -655,7 +694,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
             later();
         });
         int s = dp(52);
-        for (View v : new View[] {previousButton, playButton, nextButton, recordButton}) row.addView(v, Ui.margin(Ui.lp(s, s, 0), 0, 0, dp(8), 0));
+        for (View v : new View[] {previousButton, playButton, nextButton, restartButton, recordButton}) row.addView(v, Ui.margin(Ui.lp(s, s, 0), 0, 0, dp(8), 0));
         row.addView(new View(this), Ui.lp(0, 1, 1));
         for (View v : new View[] {favoriteButton, sound, size}) row.addView(v, Ui.margin(Ui.lp(s, s, 0), dp(8), 0, 0, 0));
         bottom.addView(row, Ui.lp(-1, -2, 0));

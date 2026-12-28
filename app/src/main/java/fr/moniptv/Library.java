@@ -6,6 +6,7 @@ import android.widget.Toast;
 import fr.moniptv.core.Access;
 import fr.moniptv.core.Auth;
 import fr.moniptv.core.Channel;
+import fr.moniptv.core.History;
 import fr.moniptv.core.Http;
 import fr.moniptv.core.LogoIndex;
 import fr.moniptv.core.M3uParser;
@@ -26,6 +27,7 @@ import java.net.HttpURLConnection;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -52,6 +54,9 @@ public final class Library {
     private String activeId;
     private int loadNumber;
 
+    /** Contents left before the end. */
+    public final History history;
+
     public List<Channel> channels = Collections.emptyList();
     /** One entry per series, made from the episodes in channels. */
     public List<Channel> shows = Collections.emptyList();
@@ -68,6 +73,7 @@ public final class Library {
 
     Library(Context c) {
         ctx = c;
+        history = new History(new File(c.getFilesDir(), "history.json"));
         prefs = c.getSharedPreferences("app", Context.MODE_PRIVATE);
         favorites = new HashSet<>(prefs.getStringSet("favorites", Collections.<String>emptySet()));
         activeId = prefs.getString("active", null);
@@ -144,6 +150,8 @@ public final class Library {
                 favorites.add(f.replace(before, after));
             }
             prefs.edit().putStringSet("favorites", new HashSet<>(favorites)).apply();
+            history.replace(before, after);
+            App.IO.execute(history::save);
         }
         p.name = name;
         p.url = url;
@@ -287,56 +295,75 @@ public final class Library {
         if (l.isEmpty() || p == null) return;
         File list = file(p), saved = new File(ctx.getFilesDir(), "logos_" + p.id + ".txt");
         App.SLOW.execute(() -> {
-            String[] found = null;
+            String[] found = null, places = null;
             String problem = null;
             int count = 0;
             try {
                 File a = database("channels.csv", force), b = database("logos.csv", force);
                 // The search is long on a large list: its result is kept until the list or the database changes.
-                String stamp = l.size() + " " + list.lastModified() + " " + list.length() + " " + a.lastModified() + " " + b.lastModified();
-                found = force ? null : readLogos(saved, stamp, l.size());
-                if (found == null) {
+                String stamp = "2 " + l.size() + " " + list.lastModified() + " " + list.length() + " " + a.lastModified() + " " + b.lastModified();
+                found = new String[l.size()];
+                places = new String[l.size()];
+                if (force || !readLogos(saved, stamp, found, places)) {
                     LogoIndex x;
                     try (InputStream c = new FileInputStream(a); InputStream d = new FileInputStream(b)) { x = new LogoIndex(c, d); }
-                    found = new String[l.size()];
-                    for (int i = 0; i < found.length; i++) found[i] = x.find(l.get(i));
-                    writeLogos(saved, stamp, found);
+                    // A country found by name alone counts only when the list has other contents from there.
+                    Set<String> seen = new HashSet<>();
+                    for (Channel c : l) seen.addAll(Arrays.asList(c.countries));
+                    for (int i = 0; i < found.length; i++) {
+                        Channel c = l.get(i);
+                        found[i] = x.find(c);
+                        String n = c.countries.length == 0 ? x.country(c) : null;
+                        places[i] = n != null && (seen.isEmpty() || seen.contains(n)) ? n : null;
+                    }
+                    writeLogos(saved, stamp, found, places);
                 }
                 for (String u : found) if (u != null) count++;
             } catch (IOException | RuntimeException e) {
                 found = null;
                 problem = explain(e);
             }
-            String[] urls = found;
-            boolean any = count > 0;
+            String[] urls = found, countries = places;
             String message = problem == null ? "Logos trouvés pour " + count + " contenus sur " + l.size() : "Recherche de logos impossible : " + problem;
             App.UI.post(() -> {
                 if (force) Toast.makeText(ctx, message, Toast.LENGTH_LONG).show();
-                if (urls == null || !any) return;
-                for (int i = 0; i < urls.length; i++) if (urls[i] != null) l.get(i).spareLogo = urls[i];
-                if (l == channels && listener != null) listener.run();
+                if (urls == null) return;
+                boolean moved = false;
+                for (int i = 0; i < urls.length; i++) {
+                    Channel c = l.get(i);
+                    if (urls[i] != null) c.spareLogo = urls[i];
+                    if (countries[i] != null && c.countries.length == 0) { c.countries = new String[] {countries[i]}; moved = true; }
+                }
+                if (l != channels) return;
+                if (moved) changed(); else if (listener != null) listener.run();
             });
         });
     }
 
-    private static String[] readLogos(File f, String stamp, int size) {
-        if (!f.exists()) return null;
+    private static boolean readLogos(File f, String stamp, String[] urls, String[] places) {
+        if (!f.exists()) return false;
         try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
-            if (!stamp.equals(r.readLine())) return null;
-            String[] a = new String[size];
+            if (!stamp.equals(r.readLine())) return false;
             String l;
             while ((l = r.readLine()) != null) {
-                int t = l.indexOf('\t');
-                a[Integer.parseInt(l.substring(0, t))] = l.substring(t + 1);
+                String[] p = l.split("\t", 3);
+                int i = Integer.parseInt(p[0]);
+                if (!p[1].isEmpty()) places[i] = p[1];
+                if (!p[2].isEmpty()) urls[i] = p[2];
             }
-            return a;
-        } catch (IOException | RuntimeException e) { return null; }
+            return true;
+        } catch (IOException | RuntimeException e) {
+            Arrays.fill(urls, null);
+            Arrays.fill(places, null);
+            return false;
+        }
     }
 
-    private static void writeLogos(File f, String stamp, String[] a) {
+    private static void writeLogos(File f, String stamp, String[] urls, String[] places) {
         try (Writer w = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(f), StandardCharsets.UTF_8))) {
             w.write(stamp + "\n");
-            for (int i = 0; i < a.length; i++) if (a[i] != null) w.write(i + "\t" + a[i] + "\n");
+            for (int i = 0; i < urls.length; i++) if (urls[i] != null || places[i] != null)
+                w.write(i + "\t" + (places[i] == null ? "" : places[i]) + "\t" + (urls[i] == null ? "" : urls[i]) + "\n");
         } catch (IOException e) { f.delete(); }
     }
 

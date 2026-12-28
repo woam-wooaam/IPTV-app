@@ -56,6 +56,7 @@ public final class Shows {
         if (s.logo.isEmpty()) s.logo = c.logo;
         if (s.countries != c.countries) s.countries = join(s.countries, c.countries);
         if (s.groups != c.groups) s.groups = join(s.groups, c.groups);
+        c.show = s.url;
         s.episodes.add(c);
     }
 

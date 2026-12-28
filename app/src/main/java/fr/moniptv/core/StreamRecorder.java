@@ -33,11 +33,13 @@ public final class StreamRecorder implements Runnable {
     private static final long MAX_FILE = 3_900_000_000L;
     private static final long MIN_FREE = 200_000_000L;
     private static final long GIVE_UP_MS = 120_000;
+    /** Written data is pushed to the drive in small steps: large bursts freeze TV boxes. */
+    private static final long SYNC_EVERY = 8_000_000;
 
     private final String url;
     private final Http http;
     private final File dir;
-    private final long maxMs;
+    private final long maxMs, bytesPerSecond;
     private final AtomicLong bytes = new AtomicLong();
     private volatile boolean stop;
     private volatile long mediaMs;
@@ -49,7 +51,11 @@ public final class StreamRecorder implements Runnable {
     private volatile HttpURLConnection current;
 
     /** maxMs &lt;= 0: until stop() is called or the content ends. */
-    public StreamRecorder(String url, String userAgent, String referrer, Auth auth, File dir, long maxMs) {
+    public StreamRecorder(String url, String userAgent, String referrer, Auth auth, File dir, long maxMs) { this(url, userAgent, referrer, auth, dir, maxMs, 0); }
+
+    /** bytesPerSecond: speed limit for films, so that the device stays usable; 0 for none. Live streams may go twice as fast. */
+    public StreamRecorder(String url, String userAgent, String referrer, Auth auth, File dir, long maxMs, long bytesPerSecond) {
+        this.bytesPerSecond = bytesPerSecond;
         this.url = url;
         this.http = new Http(userAgent, referrer, auth);
         this.dir = dir;
@@ -89,6 +95,41 @@ public final class StreamRecorder implements Runnable {
     private void checkSpace() throws IOException {
         long free = dir.getUsableSpace();
         if (free > 0 && free < MIN_FREE) throw new IOException("Espace de stockage presque plein : enregistrement arrêté.");
+    }
+
+    /** Slows one download down to the speed limit. */
+    private final class Pace {
+        private long since = System.nanoTime(), done;
+
+        void add(int n, boolean live) {
+            if (bytesPerSecond <= 0) return;
+            done += n;
+            long due = done * 1000 / (live ? bytesPerSecond * 2 : bytesPerSecond), passed = (System.nanoTime() - since) / 1_000_000;
+            if (due > passed + 40) pause(due - passed);
+            if (passed > due + 1000) { since = System.nanoTime(); done = 0; } // after a slow moment, do not rush to catch up
+        }
+    }
+
+    /** A file that is pushed to the drive regularly. */
+    private static final class Drive {
+        final FileOutputStream out;
+        private long pending;
+
+        Drive(File f) throws IOException { out = new FileOutputStream(f); }
+
+        void write(byte[] b, int n) throws DiskException {
+            try {
+                out.write(b, 0, n);
+                if ((pending += n) >= SYNC_EVERY) { out.getFD().sync(); pending = 0; }
+            } catch (IOException e) { throw new DiskException(e); }
+        }
+
+        void truncate(long size) throws DiskException {
+            try {
+                out.getChannel().truncate(size);
+                out.getChannel().position(size);
+            } catch (IOException e) { throw new DiskException(e); }
+        }
     }
 
     private void pause(long ms) {
@@ -143,12 +184,15 @@ public final class StreamRecorder implements Runnable {
         expected = total;
         long lastOk = System.currentTimeMillis(), lastCheck = 0;
         byte[] buf = new byte[1 << 16];
-        try (OutputStream out = new FileOutputStream(new File(dir, "video-001." + ext))) {
+        Drive drive = new Drive(new File(dir, "video-001." + ext));
+        Pace pace = new Pace();
+        try (OutputStream out = drive.out) {
             while (true) {
                 try {
                     int n;
                     while (!stop && !(total < 0 && timeUp()) && (n = in.read(buf)) > 0) {
-                        try { out.write(buf, 0, n); } catch (IOException e) { throw new DiskException(e); }
+                        drive.write(buf, n);
+                        pace.add(n, total < 0);
                         bytes.addAndGet(n);
                         lastOk = System.currentTimeMillis();
                         if (lastOk - lastCheck > 5000) { checkSpaceDisk(); lastCheck = lastOk; }
@@ -221,6 +265,7 @@ public final class StreamRecorder implements Runnable {
                 sideError = e instanceof IOException ? (IOException) e : new IOException(e);
             }
         }, "rec-audio");
+        t.setPriority(4);
         t.start();
         try {
             video.run();
@@ -247,7 +292,10 @@ public final class StreamRecorder implements Runnable {
         long offset;
         String file, ext;
         String mapId = "";
-        OutputStream out, list;
+        final byte[] buf = new byte[1 << 16];
+        final Pace pace = new Pace();
+        Drive out;
+        OutputStream list;
         boolean cut;
 
         Track(String name, String url, Hls first, boolean main) {
@@ -296,10 +344,11 @@ public final class StreamRecorder implements Runnable {
                         if (last != Long.MIN_VALUE && s.seq > last + 1) cut = true;
                         last = s.seq;
                         if (s.gap) { cut = true; continue; }
-                        byte[] data = fetch(s);
-                        if (stop && data == null) break;
-                        if (data == null) { cut = true; continue; }
-                        append(s, data);
+                        if (!append(s, !h.ended)) {
+                            if (stop) break;
+                            cut = true;
+                            continue;
+                        }
                         added = true;
                         lastOk = System.currentTimeMillis();
                     }
@@ -308,7 +357,7 @@ public final class StreamRecorder implements Runnable {
                     if (!done()) pause((long) (1000 * Math.max(1, Math.min(10, h.targetDuration) / 2)));
                 }
             } finally {
-                try { if (list != null) { line("#EXT-X-ENDLIST\n"); list.close(); } } finally { if (out != null) out.close(); }
+                try { if (list != null) { line("#EXT-X-ENDLIST\n"); list.close(); } } finally { if (out != null) out.out.close(); }
             }
         }
 
@@ -327,37 +376,27 @@ public final class StreamRecorder implements Runnable {
             } finally { c.disconnect(); }
         }
 
-        /** Null when the segment could not be fetched; the recording goes on with the next one. */
-        byte[] fetch(Hls.Segment s) throws IOException {
-            for (int i = 0; i < 3 && !stop; i++) {
-                try {
-                    byte[] d = get(s);
-                    if (s.key == null) return d;
-                    byte[] iv = s.key.iv;
-                    if (iv == null) {
-                        iv = new byte[16];
-                        for (int k = 0; k < 8; k++) iv[15 - k] = (byte) (s.seq >>> (8 * k));
-                    }
-                    byte[] key = keys.get(s.key.url);
-                    if (key == null) {
-                        Hls.Part p = new Hls.Part();
-                        p.url = s.key.url;
-                        key = get(p);
-                        if (key.length != 16) throw new UnsupportedStream("Contenu protégé : enregistrement impossible.");
-                        keys.put(s.key.url, key);
-                    }
-                    Cipher c = Cipher.getInstance("AES/CBC/PKCS5Padding");
-                    c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new IvParameterSpec(iv));
-                    return c.doFinal(d);
-                } catch (UnsupportedStream e) {
-                    throw e;
-                } catch (java.security.GeneralSecurityException e) {
-                    throw new IOException("Déchiffrement impossible", e);
-                } catch (IOException e) {
-                    pause(700);
-                }
+        /** Null for a segment that is not encrypted. */
+        Cipher cipher(Hls.Segment s) throws IOException {
+            if (s.key == null) return null;
+            byte[] iv = s.key.iv;
+            if (iv == null) {
+                iv = new byte[16];
+                for (int k = 0; k < 8; k++) iv[15 - k] = (byte) (s.seq >>> (8 * k));
             }
-            return null;
+            byte[] key = keys.get(s.key.url);
+            if (key == null) {
+                Hls.Part p = new Hls.Part();
+                p.url = s.key.url;
+                key = get(p);
+                if (key.length != 16) throw new UnsupportedStream("Contenu protégé : enregistrement impossible.");
+                keys.put(s.key.url, key);
+            }
+            try {
+                Cipher c = Cipher.getInstance("AES/CBC/PKCS5Padding");
+                c.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new IvParameterSpec(iv));
+                return c;
+            } catch (java.security.GeneralSecurityException e) { throw new UnsupportedStream("Déchiffrement impossible."); }
         }
 
         byte[] get(Hls.Part p) throws IOException {
@@ -372,20 +411,14 @@ public final class StreamRecorder implements Runnable {
             } finally { c.disconnect(); }
         }
 
-        void append(Hls.Segment s, byte[] d) throws IOException {
+        /** False when the segment could not be fetched; the recording goes on with the next one. */
+        boolean append(Hls.Segment s, boolean live) throws IOException {
             checkSpace();
             StringBuilder b = new StringBuilder();
-            boolean discontinuity = (s.discontinuity || cut) && recorded > 0;
-            if (ext == null) ext = kind(s, d);
-            if (out == null || offset + d.length > MAX_FILE) {
-                if (out != null) out.close();
-                file = String.format(Locale.ROOT, "%s-%03d.%s", name, ++part, ext);
-                out = new FileOutputStream(new File(dir, file));
-                offset = 0;
-                mapId = "";
-            }
-            if (discontinuity) b.append("#EXT-X-DISCONTINUITY\n");
+            if ((s.discontinuity || cut) && recorded > 0) b.append("#EXT-X-DISCONTINUITY\n");
             if (s.map != null) {
+                if (ext == null) ext = "mp4";
+                if (out == null || offset > MAX_FILE) open();
                 String id = s.map.url + "@" + s.map.offset;
                 if (!id.equals(mapId)) {
                     byte[] init = null;
@@ -393,16 +426,94 @@ public final class StreamRecorder implements Runnable {
                         try { init = get(s.map); } catch (IOException e) { if (i == 2) throw e; pause(700); }
                     }
                     b.append("#EXT-X-MAP:URI=\"").append(file).append("\",BYTERANGE=\"").append(init.length).append('@').append(offset).append("\"\n");
-                    write(init);
+                    out.write(init, init.length);
+                    offset += init.length;
+                    bytes.addAndGet(init.length);
                     mapId = id;
                 }
             }
-            b.append(String.format(Locale.ROOT, "#EXTINF:%.5f,\n#EXT-X-BYTERANGE:%d@%d\n%s\n", s.duration, d.length, offset, file));
-            write(d);
+            long size = -1;
+            for (int i = 0; i < 3 && !stop && size < 0; i++) {
+                try {
+                    size = copySegment(s, live);
+                } catch (UnsupportedStream | DiskException e) {
+                    throw e;
+                } catch (java.security.GeneralSecurityException e) {
+                    throw new IOException("Déchiffrement impossible", e);
+                } catch (IOException e) {
+                    pause(700);
+                }
+            }
+            if (size < 0) return false;
+            b.append(String.format(Locale.ROOT, "#EXTINF:%.5f,\n#EXT-X-BYTERANGE:%d@%d\n%s\n", s.duration, size, offset, file));
+            offset += size;
             line(b.toString());
             cut = false;
             recorded += s.duration;
             if (main) mediaMs = (long) (recorded * 1000);
+            return true;
+        }
+
+        void open() throws IOException {
+            if (out != null) out.out.close();
+            file = String.format(Locale.ROOT, "%s-%03d.%s", name, ++part, ext);
+            out = new Drive(new File(dir, file));
+            offset = 0;
+            mapId = "";
+        }
+
+        /** Straight from the network to the file, without holding the segment in memory. On failure the file is as before. */
+        long copySegment(Hls.Segment s, boolean live) throws IOException, java.security.GeneralSecurityException {
+            Cipher cipher = cipher(s);
+            HttpURLConnection c = http.open(s.url, s.length > 0 ? s.offset : -1, s.length);
+            long written = 0, read = 0;
+            boolean ok = false;
+            try (InputStream in = c.getInputStream()) {
+                boolean whole = s.length > 0 && c.getResponseCode() == 200; // the server ignored the range
+                long skip = whole ? s.offset : 0, left = s.length > 0 ? s.length : Long.MAX_VALUE, announced = length(c);
+                int n;
+                while (left > 0 && (n = in.read(buf)) > 0) {
+                    if (stop) return -1;
+                    read += n;
+                    pace.add(n, live);
+                    int from = (int) Math.min(skip, n);
+                    skip -= from;
+                    n = (int) Math.min(n - from, left);
+                    if (n <= 0) continue;
+                    left -= n;
+                    byte[] d = buf;
+                    if (cipher != null) {
+                        d = cipher.update(buf, from, n);
+                        if (d == null) continue;
+                        n = d.length;
+                    } else if (from > 0) System.arraycopy(buf, from, buf, 0, n);
+                    written += put(s, d, n, written == 0);
+                }
+                if (s.length > 0 ? left > 0 : announced > 0 && read < announced) throw new IOException("Segment incomplet");
+                if (cipher != null) {
+                    byte[] d = cipher.doFinal();
+                    if (d != null && d.length > 0) written += put(s, d, d.length, written == 0);
+                }
+                if (written == 0) throw new IOException("Segment vide");
+                ok = true;
+                return written;
+            } finally {
+                c.disconnect();
+                if (!ok && written > 0) {
+                    out.truncate(offset);
+                    bytes.addAndGet(-written);
+                }
+            }
+        }
+
+        int put(Hls.Segment s, byte[] d, int n, boolean first) throws IOException {
+            if (first && s.map == null) {
+                if (ext == null) ext = kind(s, d);
+                if (out == null || offset > MAX_FILE) open();
+            }
+            out.write(d, n);
+            bytes.addAndGet(n);
+            return n;
         }
 
         String kind(Hls.Segment s, byte[] d) {
@@ -410,12 +521,6 @@ public final class StreamRecorder implements Runnable {
             if (d.length > 0 && d[0] == 0x47) return "ts";
             if (d.length > 2 && (((d[0] & 255) == 0xFF && (d[1] & 0xF6) == 0xF0) || (d[0] == 'I' && d[1] == 'D' && d[2] == '3'))) return "aac";
             return s.url.toLowerCase(Locale.ROOT).contains(".vtt") ? "vtt" : "ts";
-        }
-
-        void write(byte[] d) throws IOException {
-            out.write(d);
-            offset += d.length;
-            bytes.addAndGet(d.length);
         }
 
         void line(String s) throws IOException { list.write(s.getBytes(StandardCharsets.UTF_8)); }
