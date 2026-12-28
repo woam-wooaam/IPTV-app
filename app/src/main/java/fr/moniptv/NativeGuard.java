@@ -10,10 +10,13 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * Remembers crashes that Java does not see, and which part of the player to do without afterwards.
- * The choice lasts until the next version of the app.
+ * The choice is kept from one version to the next, until SINCE is raised once the cause is fixed.
  */
 final class NativeGuard {
     static final String SOUND = "sound", PICTURE = "picture", SURFACE = "surface";
+
+    /** Crashes seen by older versions no longer count. */
+    private static final int SINCE = 12;
 
     private NativeGuard() {}
 
@@ -75,5 +78,5 @@ final class NativeGuard {
         e.commit();
     }
 
-    static boolean avoided(String part) { return App.state().getInt(part, 0) == Updater.installed(App.me).versionCode; }
+    static boolean avoided(String part) { return App.state().getInt(part, 0) >= SINCE; }
 }

@@ -1,2 +1,3 @@
 - Envoyer des enregistrements du téléphone vers la TV : la TV est trouvée toute seule, il suffit d'accepter une fois
 - L'envoi reprend où il s'est arrêté après une coupure
+- Shield : l'affichage de secours reste actif après une mise à jour
