@@ -1,0 +1,41 @@
+name: Catalogue des films et séries
+
+# Year, kinds and language of films and series from Wikidata (CC0), in one file that the app downloads.
+on:
+  schedule:
+    - cron: '23 3 4 * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['tools/catalogue/**', '.github/workflows/catalogue.yml', 'app/src/main/java/fr/moniptv/core/Facts.java']
+
+concurrency:
+  group: catalogue
+
+permissions:
+  contents: read
+
+jobs:
+  catalogue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Préparer
+        run: |
+          mkdir -p build/catalogue
+          sudo apt-get install -yq --no-install-recommends libandroid-json-java
+          javac -encoding UTF-8 -nowarn -cp /usr/share/java/com.android.json.jar -sourcepath app/src/main/java -d build/catalogue tools/catalogue/BuildCatalogue.java
+          java -Dstdout.encoding=UTF-8 -Xmx6g -cp build/catalogue BuildCatalogue catalogue.txt.gz
+
+      # A pre-release: the app looks for its own updates in the latest release, which this must never become.
+      - name: Publier
+        if: github.ref == 'refs/heads/main'
+        run: |
+          gh release view catalogue >/dev/null 2>&1 || gh release create catalogue --prerelease --title "Catalogue des films et séries" --notes "Années, genres et langues d'après Wikidata (CC0). Fichier lu par l'application, à ne pas installer."
+          gh release upload catalogue catalogue.txt.gz --clobber
