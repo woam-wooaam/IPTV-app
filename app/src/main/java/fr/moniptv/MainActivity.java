@@ -1009,7 +1009,12 @@ public final class MainActivity extends Activity {
             s = new String(fr.moniptv.core.Http.readAll(in, 200_000), "UTF-8");
         } catch (IOException e) { return; } finally { f.delete(); }
         String log = s.length() > 6000 ? s.substring(0, 6000) : s;
-        new AlertDialog.Builder(this).setTitle("L'application s'est fermée toute seule").setMessage(log)
+        // Small text, so that one photo of the screen holds everything.
+        TextView t = Ui.text(this, log, 13, Ui.TEXT, false);
+        t.setPadding(dp(24), dp(8), dp(24), 0);
+        ScrollView report = new ScrollView(this);
+        report.addView(t);
+        new AlertDialog.Builder(this).setTitle("L'application s'est fermée toute seule").setView(report)
                 .setPositiveButton("Partager", (d, w) -> {
                     try { startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, log), "Partager l'erreur")); } catch (ActivityNotFoundException ignored) { }
                 }).setNegativeButton("Fermer", null).show();

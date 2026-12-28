@@ -45,6 +45,7 @@ public final class App extends Application {
             if (before != null) before.uncaughtException(t, e);
         });
         String end = crashFile().exists() ? null : suddenEnd();
+        if (end == null) end = carryOver();
         if (end != null) try (PrintWriter w = new PrintWriter(new FileOutputStream(crashFile()))) { w.println(end); } catch (java.io.IOException ignored) { }
         watchScreens();
         library = new Library(this);
@@ -54,6 +55,15 @@ public final class App extends Application {
 
     /** Small file apart: what is on screen, written at once so that it survives a sudden end. */
     static SharedPreferences state() { return me.getSharedPreferences("state", MODE_PRIVATE); }
+
+    private static final StringBuilder STEPS = new StringBuilder();
+
+    /** What the player has just done: the end of this list tells where a crash happened. Main thread. */
+    static void step(String s) {
+        STEPS.append(STEPS.length() > 0 ? " > " : "").append(s);
+        if (STEPS.length() > 300) STEPS.delete(0, STEPS.length() - 300);
+        state().edit().putString("steps", STEPS.toString()).commit();
+    }
 
     static String memory() {
         Runtime r = Runtime.getRuntime();
@@ -65,6 +75,7 @@ public final class App extends Application {
             private int shown;
             @Override public void onActivityStarted(Activity a) {
                 shown++;
+                if (a instanceof PlayerActivity) STEPS.setLength(0);
                 state().edit().putString("doing", a.getClass().getSimpleName()).putInt("version", Updater.installed(me).versionCode).commit();
             }
             @Override public void onActivityStopped(Activity a) { if (--shown == 0) state().edit().remove("doing").commit(); }
@@ -94,11 +105,25 @@ public final class App extends Application {
             crashed |= r == 5;
             why = (r < names.length ? names[r] : "code " + r) + (i.getDescription() == null ? "" : " (" + i.getDescription() + ")") + ", " + i.getPss() / 1000 + " Mo utilisés";
         }
+        if (crashed) {
+            String trace = NativeGuard.trace();
+            if (!trace.isEmpty()) report = (report.isEmpty() ? "" : report.split("\n")[0] + "\n") + trace + (report.contains("libffmpeg.so") && !trace.contains("libffmpeg.so") ? "\nlibffmpeg.so" : "");
+        }
         if (crashed && doing.equals("PlayerActivity")) {
+            report = "Étapes : " + state().getString("steps", "aucune") + "\n" + report;
             NativeGuard.avoid(report);
             report += "\n\nMode de secours activé pour le lecteur : réessaie la vidéo.";
         }
         return "Mon IPTV " + Updater.installed(this).versionName + ", " + Build.MODEL + ", API " + Build.VERSION.SDK_INT + "\nÉcran : " + doing + "\nRaison : " + why + (report.isEmpty() ? "" : "\n" + report.trim());
+    }
+
+    /** Version 1.7.3 crashed in the player on this device: start with the fallback display, and show what the system log still says. */
+    private String carryOver() {
+        if (state().getInt(NativeGuard.PICTURE, 0) != 12 || Updater.installed(this).versionCode == 12) return null;
+        String trace = NativeGuard.trace();
+        NativeGuard.avoid(trace);
+        return trace.isEmpty() ? null : "Plantage de la version 1.7.3, retrouvé dans le journal de l'appareil (" + Build.MODEL + ", API " + Build.VERSION.SDK_INT + ")\n" + trace
+                + "\n\nAffichage de secours activé : essaie une vidéo.";
     }
 
     @Override public void onTrimMemory(int level) {

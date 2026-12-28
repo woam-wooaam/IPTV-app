@@ -1,2 +1,3 @@
-- Correction d'un plantage du lecteur quand le son change de format en cours de vidéo (5.1 vers stéréo)
-- Après un plantage du lecteur, mode de secours automatique et rapport plus précis
+- Shield : affichage vidéo de secours après un plantage du lecteur
+- L'application ne redémarre plus son lecteur quand la TV change de résolution ou de mode HDR
+- Rapport de plantage avec le nom exact de la fonction en cause

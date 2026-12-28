@@ -10,6 +10,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.PixelCopy;
 import android.view.SurfaceView;
+import android.view.TextureView;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
@@ -90,7 +91,8 @@ public final class PlayerActivity extends Activity implements Player.EventListen
     private int dropped;
 
     private FrameLayout root;
-    private SurfaceView surface;
+    /** A SurfaceView, or a TextureView after a crash in Android's own display code. */
+    private View surface;
     private View overlay;
     private LinearLayout seekRow;
     private TextView title, subtitle, cuesView, problem, position, total, live, recordLabel;
@@ -208,10 +210,13 @@ public final class PlayerActivity extends Activity implements Player.EventListen
         player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.CONTENT_TYPE_MOVIE).build(), !tv);
         player.setHandleAudioBecomingNoisy(!tv);
         player.addAnalyticsListener(new AnalyticsListener() {
-            @Override public void onDecoderInitialized(EventTime t, int type, String name, long ms) { if (type == C.TRACK_TYPE_VIDEO) videoDecoder = name; else audioDecoder = name; }
+            @Override public void onDecoderInitialized(EventTime t, int type, String name, long ms) {
+                if (type == C.TRACK_TYPE_VIDEO) videoDecoder = name; else audioDecoder = name;
+                App.step(name);
+            }
             @Override public void onDroppedVideoFrames(EventTime t, int n, long ms) { dropped += n; }
         });
-        player.setVideoSurfaceView(surface);
+        if (surface instanceof TextureView) player.setVideoTextureView((TextureView) surface); else player.setVideoSurfaceView((SurfaceView) surface);
         player.addListener(this);
         player.addVideoListener(this);
         player.addTextOutput(this);
@@ -230,6 +235,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
         if (player == null) return;
         if (kind == AUTO) kind = guess(channel.url);
         playing = channel.url;
+        App.step("ouverture " + (kind == HLS ? "HLS" : kind == DASH ? "DASH" : "fichier") + (surface instanceof TextureView ? ", affichage de secours" : ""));
         AuthHttpDataSource.Factory http = new AuthHttpDataSource.Factory(channel.userAgent != null ? channel.userAgent : Http.USER_AGENT, channel.auth);
         if (channel.referrer != null) http.getDefaultRequestProperties().set("Referer", channel.referrer);
         DataSource.Factory data = new DefaultDataSourceFactory(this, null, http);
@@ -288,6 +294,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
 
     @Override public void onRenderedFirstFrame() {
         pictureShown = true;
+        App.step("première image");
         App.UI.removeCallbacks(check);
         if (!infoShown) problem.setVisibility(View.GONE);
     }
@@ -301,7 +308,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
     /** Technical summary, to photograph and send. Addresses are removed: they contain the login. */
     private String info() {
         StringBuilder b = new StringBuilder("Mon IPTV ").append(Updater.installed(this).versionName).append(" · ").append(android.os.Build.MODEL).append(" · API ").append(android.os.Build.VERSION.SDK_INT);
-        b.append("\nType ").append(kind == HLS ? "HLS" : kind == DASH ? "DASH" : "fichier ou TS").append(" · essai ").append(retries + 1).append(software ? " · décodeur logiciel" : "").append(NativeGuard.avoided(NativeGuard.SOUND) ? " · son de secours" : "");
+        b.append("\nType ").append(kind == HLS ? "HLS" : kind == DASH ? "DASH" : "fichier ou TS").append(" · essai ").append(retries + 1).append(software ? " · décodeur logiciel" : "").append(NativeGuard.avoided(NativeGuard.SOUND) ? " · son de secours" : "").append(surface instanceof TextureView ? " · affichage de secours" : "");
         if (player != null) {
             int s = player.getPlaybackState();
             b.append("\nÉtat ").append(s == Player.STATE_IDLE ? "arrêté" : s == Player.STATE_BUFFERING ? "chargement" : s == Player.STATE_READY ? "prêt" : "terminé").append(player.getPlayWhenReady() ? "" : ", en pause")
@@ -473,6 +480,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
 
     @Override public void onVideoSizeChanged(int w, int h, int rotation, float pixel) {
         ratio = h == 0 ? 0 : w * pixel / h;
+        App.step(w + "x" + h);
         applyFit();
     }
 
@@ -494,13 +502,14 @@ public final class PlayerActivity extends Activity implements Player.EventListen
     /** Keeps a picture of the video as thumbnail when the content has none. */
     private void takePicture() {
         File f = Images.wanted(channel);
-        if (f == null || NativeGuard.avoided(NativeGuard.PICTURE) || player == null || ratio <= 0 || pictures >= 10 || !surface.getHolder().getSurface().isValid()) return;
+        if (f == null || NativeGuard.avoided(NativeGuard.PICTURE) || player == null || ratio <= 0 || pictures >= 10 || !(surface instanceof SurfaceView) || !((SurfaceView) surface).getHolder().getSurface().isValid()) return;
         if (!player.isPlaying()) { App.UI.postDelayed(picture, 6000); return; }
         pictures++;
         Channel shown = channel;
         Bitmap b = Bitmap.createBitmap(480, Math.max(1, Math.min(960, Math.round(480 / ratio))), Bitmap.Config.ARGB_8888);
         try {
-            PixelCopy.request(surface, b, result -> {
+            App.step("capture d'image");
+            PixelCopy.request((SurfaceView) surface, b, result -> {
                 if (result != PixelCopy.SUCCESS || shown != channel) return;
                 App.IO.execute(() -> {
                     if (!Images.save(b, f)) App.UI.post(() -> { if (player != null && shown == channel) App.UI.postDelayed(picture, 20000); });
@@ -703,7 +712,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
         root.addOnLayoutChangeListener((v, a, b, c, d, e, f, g, h) -> { if (c - a != g - e || d - b != h - f) root.post(this::applyFit); });
         // Clicks go through the root view, but the remote control must never stop on it.
         root.setFocusable(false);
-        surface = new SurfaceView(this);
+        surface = NativeGuard.avoided(NativeGuard.SURFACE) ? new TextureView(this) : new SurfaceView(this);
         root.addView(surface, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
 
         cuesView = Ui.text(this, "", Ui.isTv(this) ? 24 : 18, Color.WHITE, true);
