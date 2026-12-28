@@ -122,13 +122,13 @@ final class Hls {
         return h;
     }
 
-    /** Best picture up to 1080p; above that only when nothing smaller exists. */
-    Variant best() {
+    /** Best picture up to this height; above it only when nothing smaller exists. */
+    Variant best(int maxHeight) {
         Variant b = null;
         for (Variant v : variants) {
             if (b == null) { b = v; continue; }
             if (v.hasVideo != b.hasVideo) { if (v.hasVideo) b = v; continue; }
-            boolean vBig = v.height > 1080, bBig = b.height > 1080;
+            boolean vBig = v.height > maxHeight, bBig = b.height > maxHeight;
             if (vBig != bBig ? bBig : vBig ? v.height < b.height || (v.height == b.height && v.bandwidth > b.bandwidth) : v.bandwidth > b.bandwidth) b = v;
         }
         return b;

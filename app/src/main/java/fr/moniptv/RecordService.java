@@ -77,7 +77,7 @@ public final class RecordService extends Service {
         Job j = new Job();
         j.info = r;
         j.url = ch.url;
-        j.recorder = new StreamRecorder(ch.url, ch.userAgent, ch.referrer, ch.auth, r.dir, minutes * 60000L, Ui.isTv(c) ? 4_000_000 : 15_000_000);
+        j.recorder = new StreamRecorder(ch.url, ch.userAgent, ch.referrer, ch.auth, r.dir, minutes * 60000L, Quality::recordingSpeed, Quality.recordingHeight());
         synchronized (JOBS) { JOBS.put(r.dir.getPath(), j); }
         try { r.save(); } catch (IOException e) {
             synchronized (JOBS) { JOBS.remove(r.dir.getPath()); }

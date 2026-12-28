@@ -1,3 +1,3 @@
-- Second lecteur vidéo, celui d'Android, utilisé automatiquement si le lecteur complet plante
-- Choix du lecteur : menu des listes, « Lecteur vidéo »
-- « Diagnostic » dans le même menu : rapport de plantage consultable à tout moment
+- Débit et qualité : automatique, ou limite choisie à la main (menu des listes)
+- Pendant la lecture : choix de la qualité quand la chaîne en propose plusieurs
+- Vitesse d'enregistrement automatique ou manuelle ; elle baisse pendant que tu regardes une vidéo

@@ -39,7 +39,9 @@ public final class StreamRecorder implements Runnable {
     private final String url;
     private final Http http;
     private final File dir;
-    private final long maxMs, bytesPerSecond;
+    private final long maxMs;
+    private final Speed speed;
+    private final int maxHeight;
     private final AtomicLong bytes = new AtomicLong();
     private volatile boolean stop;
     private volatile long mediaMs;
@@ -51,11 +53,18 @@ public final class StreamRecorder implements Runnable {
     private volatile HttpURLConnection current;
 
     /** maxMs &lt;= 0: until stop() is called or the content ends. */
-    public StreamRecorder(String url, String userAgent, String referrer, Auth auth, File dir, long maxMs) { this(url, userAgent, referrer, auth, dir, maxMs, 0); }
+    public StreamRecorder(String url, String userAgent, String referrer, Auth auth, File dir, long maxMs) { this(url, userAgent, referrer, auth, dir, maxMs, null, 1080); }
 
-    /** bytesPerSecond: speed limit for films, so that the device stays usable; 0 for none. Live streams may go twice as fast. */
-    public StreamRecorder(String url, String userAgent, String referrer, Auth auth, File dir, long maxMs, long bytesPerSecond) {
-        this.bytesPerSecond = bytesPerSecond;
+    /** Asked again and again, so that the speed can follow what the device is doing. */
+    public interface Speed {
+        /** Limit for films, in bytes per second; 0 for none. */
+        long now();
+    }
+
+    /** speed: null for no limit. maxHeight: picture chosen when the stream offers several. */
+    public StreamRecorder(String url, String userAgent, String referrer, Auth auth, File dir, long maxMs, Speed speed, int maxHeight) {
+        this.speed = speed;
+        this.maxHeight = maxHeight;
         this.url = url;
         this.http = new Http(userAgent, referrer, auth);
         this.dir = dir;
@@ -99,12 +108,16 @@ public final class StreamRecorder implements Runnable {
 
     /** Slows one download down to the speed limit. */
     private final class Pace {
-        private long since = System.nanoTime(), done;
+        private long since = System.nanoTime(), done, last;
 
         void add(int n, boolean live) {
-            if (bytesPerSecond <= 0) return;
+            long limit = speed == null ? 0 : speed.now();
+            if (limit <= 0) return;
+            // A live stream that falls behind loses parts: it always gets enough for a 4K channel.
+            if (live) limit = Math.max(5_000_000, limit * 2);
+            if (limit != last) { last = limit; since = System.nanoTime(); done = 0; }
             done += n;
-            long due = done * 1000 / (live ? bytesPerSecond * 2 : bytesPerSecond), passed = (System.nanoTime() - since) / 1_000_000;
+            long due = done * 1000 / limit, passed = (System.nanoTime() - since) / 1_000_000;
             if (due > passed + 40) pause(due - passed);
             if (passed > due + 1000) { since = System.nanoTime(); done = 0; } // after a slow moment, do not rush to catch up
         }
@@ -247,7 +260,7 @@ public final class StreamRecorder implements Runnable {
 
     private void hls(Hls first, String finalUrl) throws IOException {
         String media = finalUrl, audio = null;
-        Hls.Variant v = first.best();
+        Hls.Variant v = first.best(maxHeight);
         if (v != null) { media = v.url; audio = v.audioUrl; first = null; }
         if (audio != null && audio.equals(media)) audio = null;
         StringBuilder m = new StringBuilder("#EXTM3U\n#EXT-X-VERSION:7\n");

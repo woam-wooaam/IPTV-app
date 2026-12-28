@@ -203,7 +203,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
         // reports like unplugged headphones, and the video would stay paused at the start.
         boolean tv = Ui.isTv(this);
         selector = new DefaultTrackSelector(this);
-        selector.setParameters(selector.buildUponParameters().setPreferredAudioLanguage(Locale.getDefault().getLanguage()));
+        selector.setParameters(Quality.apply(selector.buildUponParameters()).setPreferredAudioLanguage(Locale.getDefault().getLanguage()));
         DefaultLoadControl buffer = new DefaultLoadControl.Builder().setBufferDurationsMs(15000, 50000, 1500, 3000).createDefaultLoadControl();
         player = new SimpleExoPlayer.Builder(this, new Decoders(this, software))
                 .setTrackSelector(selector).setLoadControl(buffer).build();
@@ -529,10 +529,26 @@ public final class PlayerActivity extends Activity implements Player.EventListen
 
     private void tracks() {
         MappingTrackSelector.MappedTrackInfo info = player == null ? null : selector.getCurrentMappedTrackInfo();
-        Ui.Menu m = new Ui.Menu(this, "Son et sous-titres");
+        Ui.Menu m = new Ui.Menu(this, "Son, sous-titres et qualité");
         int n = 0;
         if (info != null) for (int r = 0; r < info.getRendererCount(); r++) {
             int type = info.getRendererType(r);
+            if (type == C.TRACK_TYPE_VIDEO) {
+                TrackGroupArray pictures = info.getTrackGroups(r);
+                int video = r, several = 0;
+                for (int g = 0; g < pictures.length; g++) several += pictures.get(g).length;
+                if (several < 2) continue; // most channels come in one quality only
+                n++;
+                m.add("Qualité : automatique", () -> selector.setParameters(Quality.apply(selector.buildUponParameters().clearSelectionOverrides(video))));
+                for (int g = 0; g < pictures.length; g++) for (int t = 0; t < pictures.get(g).length; t++) {
+                    if (info.getTrackSupport(r, g, t) != RendererCapabilities.FORMAT_HANDLED) continue;
+                    int group = g, track = t;
+                    Format f = pictures.get(g).getFormat(t);
+                    m.add("Qualité : " + (f.height > 0 ? f.height + "p" : "") + (f.bitrate > 0 ? (f.height > 0 ? ", " : "") + String.format(Locale.FRENCH, "%.1f Mbit/s", f.bitrate / 1e6) : ""),
+                            () -> selector.setParameters(selector.buildUponParameters().setSelectionOverride(video, pictures, new DefaultTrackSelector.SelectionOverride(group, track))));
+                }
+                continue;
+            }
             if (type != C.TRACK_TYPE_AUDIO && type != C.TRACK_TYPE_TEXT) continue;
             TrackGroupArray groups = info.getTrackGroups(r);
             int renderer = r;
@@ -799,7 +815,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
             updateFavorite();
             later();
         });
-        ImageView sound = Ui.iconButton(this, R.drawable.ic_subtitles, "Son et sous-titres", v -> tracks());
+        ImageView sound = Ui.iconButton(this, R.drawable.ic_subtitles, "Son, sous-titres et qualité", v -> tracks());
         ImageView size = Ui.iconButton(this, R.drawable.ic_aspect, "Format de l'image", v -> {
             fit = (fit + 1) % FITS.length;
             App.me.library.prefs().edit().putInt("fit", fit).apply();

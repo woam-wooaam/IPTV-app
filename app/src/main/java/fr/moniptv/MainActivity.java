@@ -855,6 +855,7 @@ public final class MainActivity extends Activity {
         m.add("Fiches films et séries (clé TMDB)", () -> DetailActivity.askKey(this, () -> { }));
         m.add("Stockage des enregistrements", this::storage);
         m.add("Réception depuis un téléphone", () -> TvLink.settings(this));
+        m.add("Débit et qualité", () -> Quality.choose(this));
         m.add("Lecteur vidéo", () -> Players.choose(this));
         m.add("Diagnostic", this::diagnosis);
         m.add("Rechercher une mise à jour (version " + Updater.installed(this).versionName + ")", () -> Updater.check(this, true));

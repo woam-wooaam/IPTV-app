@@ -1,0 +1,61 @@
+package fr.moniptv;
+
+import android.app.Activity;
+import android.content.SharedPreferences;
+import android.widget.Toast;
+import com.google.android.exoplayer2.trackselection.DefaultTrackSelector;
+
+/** Bandwidth: automatic, or limited by hand. For watching, it only matters when a stream comes in several qualities. */
+final class Quality {
+    private static final int[] HEIGHTS = {0, 2160, 1080, 720, 480};
+    /** Bits per second for streams that do not say the size of their picture. */
+    private static final int[] BITRATES = {0, 40_000_000, 12_000_000, 5_000_000, 2_000_000};
+    /** Megabytes per second. 0: automatic, -1: no limit. */
+    private static final int[] SPEEDS = {0, 1, 2, 4, 8, 15, -1};
+
+    private Quality() {}
+
+    private static SharedPreferences prefs() { return App.me.library.prefs(); }
+
+    static DefaultTrackSelector.ParametersBuilder apply(DefaultTrackSelector.ParametersBuilder b) {
+        int h = prefs().getInt("maxHeight", 0);
+        for (int i = 1; i < HEIGHTS.length; i++) if (HEIGHTS[i] == h) return b.setMaxVideoSize(Integer.MAX_VALUE, h).setMaxVideoBitrate(BITRATES[i]);
+        return b.setMaxVideoSize(Integer.MAX_VALUE, Integer.MAX_VALUE).setMaxVideoBitrate(Integer.MAX_VALUE);
+    }
+
+    /** Automatic: 1080p, since 4K recordings fill a box quickly. */
+    static int recordingHeight() {
+        int h = prefs().getInt("maxHeight", 0);
+        return h == 0 ? 1080 : h;
+    }
+
+    /** Bytes per second. Automatic: gives way to a video that is being watched. */
+    static long recordingSpeed() {
+        int s = prefs().getInt("recordSpeed", 0);
+        if (s < 0) return 0;
+        if (s > 0) return s * 1_000_000L;
+        boolean watching = PlayerActivity.playing != null && !PlayerActivity.playing.startsWith("file:");
+        return Ui.isTv(App.me) ? watching ? 2_000_000 : 4_000_000 : watching ? 5_000_000 : 15_000_000;
+    }
+
+    private static String height(int h) { return h == 0 ? "Automatique" : h == 2160 ? "4K au plus" : h + "p au plus"; }
+    private static String speed(int s) { return s == 0 ? "Automatique" : s < 0 ? "Sans limite" : s + " Mo/s au plus"; }
+
+    static void choose(Activity a) {
+        int h = prefs().getInt("maxHeight", 0), s = prefs().getInt("recordSpeed", 0);
+        new Ui.Menu(a, "Débit et qualité")
+                .add("Qualité vidéo : " + height(h), () -> {
+                    Ui.Menu m = new Ui.Menu(a, "Qualité vidéo");
+                    for (int v : HEIGHTS) m.add((v == h ? "✓  " : "") + height(v), () -> {
+                        prefs().edit().putInt("maxHeight", v).apply();
+                        Toast.makeText(a, "Valable pour les prochaines vidéos, si la chaîne propose plusieurs qualités.", Toast.LENGTH_LONG).show();
+                    });
+                    m.show();
+                })
+                .add("Vitesse d'enregistrement : " + speed(s), () -> {
+                    Ui.Menu m = new Ui.Menu(a, "Vitesse d'enregistrement des films");
+                    for (int v : SPEEDS) m.add((v == s ? "✓  " : "") + speed(v), () -> prefs().edit().putInt("recordSpeed", v).apply());
+                    m.show();
+                }).show();
+    }
+}
