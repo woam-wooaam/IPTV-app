@@ -1,4 +1,3 @@
-- Films, séries et épisodes déjà enregistrés : signalés par ✓, avec un bouton pour lire l'enregistrement
-- Favoris : le filtre par pays ou catégorie ne les cache plus
-- Favoris : retrouvés par leur nom quand le fournisseur change les adresses
-- Étoile pendant un épisode : ajoute toute la série aux favoris
+- Lecteur externe (VLC, MX Player…) : pour une vidéo, ou pour toutes avec « Lecteur vidéo »
+- Marche aussi avec les enregistrements, et reprend où tu en étais si le lecteur le permet
+- Correction : le partage trouve de nouveau les applications installées sur Android 11 et plus

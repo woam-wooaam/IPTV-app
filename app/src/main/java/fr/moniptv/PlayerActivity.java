@@ -529,7 +529,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
 
     private void tracks() {
         MappingTrackSelector.MappedTrackInfo info = player == null ? null : selector.getCurrentMappedTrackInfo();
-        Ui.Menu m = new Ui.Menu(this, "Son, sous-titres et qualité");
+        Ui.Menu m = new Ui.Menu(this, "Son, sous-titres, qualité, lecteur externe");
         int n = 0;
         if (info != null) for (int r = 0; r < info.getRendererCount(); r++) {
             int type = info.getRendererType(r);
@@ -563,7 +563,11 @@ public final class PlayerActivity extends Activity implements Player.EventListen
                         .setRendererDisabled(renderer, false).setSelectionOverride(renderer, groups, new DefaultTrackSelector.SelectionOverride(group, track))));
             }
         }
-        if (n == 0) Toast.makeText(this, "Aucune piste à choisir", Toast.LENGTH_SHORT).show(); else m.show();
+        m.add("Lire avec un lecteur externe", () -> {
+            savePlace(true);
+            Players.elsewhere(this, channel, null, false, this::finish);
+        });
+        m.show();
     }
 
     private static String describe(Format f, int n) {
@@ -815,7 +819,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
             updateFavorite();
             later();
         });
-        ImageView sound = Ui.iconButton(this, R.drawable.ic_subtitles, "Son, sous-titres et qualité", v -> tracks());
+        ImageView sound = Ui.iconButton(this, R.drawable.ic_subtitles, "Son, sous-titres, qualité, lecteur externe", v -> tracks());
         ImageView size = Ui.iconButton(this, R.drawable.ic_aspect, "Format de l'image", v -> {
             fit = (fit + 1) % FITS.length;
             App.me.library.prefs().edit().putInt("fit", fit).apply();

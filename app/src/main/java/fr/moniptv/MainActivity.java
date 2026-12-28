@@ -716,13 +716,19 @@ public final class MainActivity extends Activity {
     private void play(Recording r) { play(this, r); }
 
     static void play(Activity a, Recording r) {
+        Channel c = channel(r);
+        if (c != null) Players.open(a, Collections.singletonList(c), 0, false);
+    }
+
+    /** Null, with a message, when there is nothing to play yet. */
+    private static Channel channel(Recording r) {
         Uri u = r.playUri();
-        if (u == null) { Toast.makeText(App.me, RecordService.isActive(r.dir) ? "L'enregistrement démarre, réessaie dans quelques secondes." : "Rien n'a été enregistré. " + r.error, Toast.LENGTH_LONG).show(); return; }
+        if (u == null) { Toast.makeText(App.me, RecordService.isActive(r.dir) ? "L'enregistrement démarre, réessaie dans quelques secondes." : "Rien n'a été enregistré. " + r.error, Toast.LENGTH_LONG).show(); return null; }
         Channel c = new Channel();
         c.name = r.title;
         c.url = u.toString();
         c.logo = r.logo;
-        Players.open(a, Collections.singletonList(c), 0, false);
+        return c;
     }
 
     private void menu(int i) {
@@ -734,6 +740,10 @@ public final class MainActivity extends Activity {
             Ui.Menu m = new Ui.Menu(this, r.title);
             if (paused) m.add("Reprendre le téléchargement", () -> RecordService.resume(r.dir.getName(), false));
             m.add(paused ? "Lire le début déjà téléchargé" : "Lire", () -> play(r));
+            m.add("Lire avec un lecteur externe", () -> {
+                Channel c = channel(r);
+                if (c != null) Players.elsewhere(this, c);
+            });
             if (j != null) stopping(m, j);
             else {
                 if (paused) m.add("Garder tel quel, sans la suite", () -> App.IO.execute(() -> {
@@ -759,7 +769,7 @@ public final class MainActivity extends Activity {
         if (i >= shown.size()) return;
         Channel c = shown.get(i);
         if (section == RESUME) {
-            Ui.Menu m = new Ui.Menu(this, c.name).add("Reprendre", () -> resume(c, false)).add("Lire depuis le début", () -> resume(c, true));
+            Ui.Menu m = new Ui.Menu(this, c.name).add("Reprendre", () -> resume(c, false)).add("Lire depuis le début", () -> resume(c, true)).add("Lire avec un lecteur externe", () -> Players.elsewhere(this, c));
             if (!c.url.startsWith("file:")) m.add("Ouvrir la fiche", () -> page(c));
             m.add("Retirer de cette liste", () -> {
                 lib.history.remove(c);
@@ -778,7 +788,7 @@ public final class MainActivity extends Activity {
         }
         m.add("Lire", () -> playNow(i));
         own(this, m, c);
-        m.add("Ouvrir avec une autre application", () -> Players.elsewhere(this, c));
+        m.add("Lire avec un lecteur externe", () -> Players.elsewhere(this, c));
         if (j != null) stopping(m, j);
         else m.add(recordLabel(c), () -> record(this, c));
         m.add(lib.isFavorite(c) ? "Retirer des favoris" : "Ajouter aux favoris", () -> { lib.toggleFavorite(c); refresh(); });
@@ -1029,6 +1039,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
+        if (Players.result(code, data)) refresh();
         if (code != PICK_FILE || result != RESULT_OK || data == null || data.getData() == null) return;
         Uri u = data.getData();
         String name = u.getLastPathSegment();

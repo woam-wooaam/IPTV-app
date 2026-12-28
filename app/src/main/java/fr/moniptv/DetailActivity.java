@@ -225,6 +225,8 @@ public final class DetailActivity extends Activity {
         start.setVisibility(begun ? View.VISIBLE : View.GONE);
         TextView b = Ui.button(this, "Bande-annonce", R.drawable.ic_movie, v -> trailer());
         b.setTag("trailer");
+        TextView outside = Ui.button(this, "Lecteur externe", R.drawable.ic_tv, v -> outside(first));
+        outside.setTag("outside");
         ownButton = Ui.button(this, "Lire l'enregistrement", R.drawable.ic_done, v -> {
             Recording r = Recorded.of(content);
             if (r != null) MainActivity.play(this, r);
@@ -236,7 +238,7 @@ public final class DetailActivity extends Activity {
         favoriteButton = Ui.button(this, "", R.drawable.ic_star_border, v -> { App.me.library.toggleFavorite(content); updateButtons(); });
         favoriteButton.setTag("favorite");
         LinearLayout row = Ui.box(this, false);
-        for (View v : new View[] {a, start, ownButton, b, recordButton, favoriteButton}) row.addView(v, Ui.margin(Ui.lp(-2, -2, 0), 0, 0, dp(8), 0));
+        for (View v : new View[] {a, start, ownButton, b, recordButton, favoriteButton, outside}) row.addView(v, Ui.margin(Ui.lp(-2, -2, 0), 0, 0, dp(8), 0));
         HorizontalScrollView s = new HorizontalScrollView(this);
         s.setHorizontalScrollBarEnabled(false);
         s.addView(row);
@@ -378,11 +380,25 @@ public final class DetailActivity extends Activity {
         RecordService.Job j = RecordService.byUrl(c.url);
         Ui.Menu m = new Ui.Menu(this, c.name).add("Lire", () -> play(c));
         MainActivity.own(this, m, c);
+        m.add("Lire avec un lecteur externe", () -> outside(c));
         if (j != null) MainActivity.stopping(m, j); else m.add(MainActivity.recordLabel(c), () -> MainActivity.record(this, c));
         m.show();
     }
 
     private void play(Channel c) { play(c, false); }
+
+    private void outside(Channel c) {
+        Channel next = null;
+        if (series()) {
+            prefs().edit().putString("last:" + content.url, c.url).apply();
+            int i = content.episodes.indexOf(c) + 1;
+            if (i < content.episodes.size()) next = content.episodes.get(i);
+        }
+        Players.elsewhere(this, c, next, false, null);
+    }
+
+    /** Comes after onRestart(): the page is made again to show the new place. */
+    @Override protected void onActivityResult(int code, int result, Intent data) { if (Players.result(code, data) && content != null) build(); }
 
     private void play(Channel c, boolean restart) {
         List<Channel> q = series() ? content.episodes : Collections.singletonList(c);
