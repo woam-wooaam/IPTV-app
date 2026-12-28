@@ -46,7 +46,7 @@ public final class StreamRecorder implements Runnable {
     private static final long MAX_FILE = 3_900_000_000L;
     private static final long MIN_FREE = 200_000_000L;
     // Not final: the tests shorten them.
-    static long giveUpMs = 120_000, liveGiveUpMs = 600_000, waitMs = 1_800_000, retryMs = 2000, longRetryMs = 15_000;
+    static long giveUpMs = 120_000, liveGiveUpMs = 600_000, waitMs = 1_800_000, firstWaitMs = 300_000, retryMs = 2000, longRetryMs = 15_000;
     /** After a power cut, the end of the file may never have reached the drive: this much is fetched again. */
     static long rollback = 2 * 8_000_000;
     /** Bytes fetched twice when a file is taken up again, to make sure that both ends match. */
@@ -96,7 +96,7 @@ public final class StreamRecorder implements Runnable {
         this.maxMs = maxMs;
     }
 
-    /** To call before run(): continues what the folder holds. bytes and mediaMs are shown until the server answers. */
+    /** To call before run(): continues what the folder holds, which may be nothing yet. Then waits for a server that does not answer. bytes and mediaMs are shown until the server answers. */
     public void resume(Unfinished u, long bytes, long mediaMs) {
         resume = true;
         expected = u.expected;
@@ -188,7 +188,12 @@ public final class StreamRecorder implements Runnable {
                     if (stop) return;
                     if (bytes.get() > seen) { seen = bytes.get(); progress = System.currentTimeMillis(); }
                     // A film waits for the connection to come back. The address is asked again: it may have expired.
-                    if (percent() < 0 && !resume || System.currentTimeMillis() - progress > waitMs) throw e;
+                    boolean nothing = bytes.get() == 0;
+                    if (percent() < 0 && !resume || System.currentTimeMillis() - progress > (nothing ? firstWaitMs : waitMs)) throw e;
+                    if (nothing && e instanceof Http.StatusException && (((Http.StatusException) e).code == 404 || ((Http.StatusException) e).code == 410)) {
+                        fatal = true; // the others in the queue must not wait for a film that does not exist
+                        throw e;
+                    }
                     if (bytes.get() == 0 && !resume) throw e;
                     resume = true;
                     pause(longRetryMs);
@@ -532,7 +537,7 @@ public final class StreamRecorder implements Runnable {
         void run() throws IOException {
             long lastOk = System.currentTimeMillis();
             try {
-                boolean header = resume && restore(), check = header;
+                boolean header = resume && restore(), check = header, begun = header;
                 if (!header) list = new FileOutputStream(new File(dir, name + ".m3u8"));
                 closed.add(name);
                 if (closed.size() == tracks) clean = true;
@@ -551,7 +556,7 @@ public final class StreamRecorder implements Runnable {
                         continue;
                     }
                     if (h.segments.isEmpty() && h.ended) throw new IOException("Le flux ne contient aucune vidéo");
-                    if (resume && !h.ended) throw new Changed();
+                    if (begun && !h.ended) throw new Changed();
                     if (h.ended && main) {
                         double d = 0;
                         for (Hls.Segment s : h.segments) d += s.duration;

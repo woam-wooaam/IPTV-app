@@ -27,14 +27,14 @@ public class OwnTest {
         Channel dark = Shows.group(all).get(0);
         Favorites f = new Favorites(null, old);
         check("anciens favoris repris", f.has(tf1) && f.has(dark) && f.has(e1) && !f.has(film));
-        check("noms retenus", f.follow(all, "A") && !f.follow(all, "A"));
+        check("noms retenus", f.follow(all, "A", false) && !f.follow(all, "A", false));
         f = new Favorites(f.json(), Collections.<String>emptySet());
         check("ajout", f.toggle(film, "A") && f.has(film) && !f.has(other));
         check("après redémarrage", new Favorites(f.json(), old).has(film));
         List<Channel> moved = Arrays.asList(ch("TF1", "http://h/1?t=2", 0), ch("Heat (1995)", "http://h/9?t=2", 0), ch("Heat (1995)", "http://h/2?t=2", 1));
-        check("une autre liste ne prend pas les favoris", !f.follow(moved, "B") && f.has(tf1));
-        check("adresses changées", f.follow(moved, "A") && f.has(moved.get(0)) && f.has(moved.get(2)) && !f.has(moved.get(1)) && f.urls().size() == 3);
-        check("absent pour un temps : gardé", !f.follow(Arrays.asList(e1), "A") && f.urls().size() == 3);
+        check("une autre liste ne prend pas les favoris", !f.follow(moved, "B", false) && f.has(tf1));
+        check("adresses changées", f.follow(moved, "A", false) && f.has(moved.get(0)) && f.has(moved.get(2)) && !f.has(moved.get(1)) && f.urls().size() == 3);
+        check("absent pour un temps : gardé", !f.follow(Arrays.asList(e1), "A", false) && f.urls().size() == 3);
         f = new Favorites(null, Collections.<String>emptySet());
         check("épisode : toute la série", f.toggle(e2, "A") && f.has(dark) && f.has(e1) && f.urls().equals(Collections.singleton("series:dark")));
         check("retrait par un autre épisode", !f.toggle(e1, "A") && !f.has(dark) && f.urls().isEmpty());
@@ -44,6 +44,28 @@ public class OwnTest {
         f.replace("/u/p/", "/v/q/");
         check("identifiant changé", f.urls().contains("http://h/v/q/7"));
         check("favoris abîmés", new Favorites("[{", old).urls().size() == 2);
+
+        // Places of films when the provider changes the addresses
+        long m = 60_000;
+        History h = new History(new java.io.File("/nonexistent/h.json"));
+        h.playlist("A");
+        Channel fr = ch("Heat (1995)", "http://h/fr", 1), ar = ch("Heat (1995)", "http://h/ar", 1), solo = ch("Ronin", "http://h/r", 1);
+        fr.countries = new String[] {"FR"};
+        ar.countries = new String[] {"XA"};
+        h.update(ar, 5 * m, 100 * m, null);
+        h.update(fr, 20 * m, 100 * m, null);
+        h.update(solo, 30 * m, 100 * m, null);
+        Channel fr2 = ch("Heat (1995)", "http://h/fr?t=9", 1), ar2 = ch("Heat (1995)", "http://h/ar?t=9", 1), solo2 = ch("Ronin", "http://h/r?t=9", 1);
+        fr2.countries = fr.countries;
+        ar2.countries = ar.countries;
+        List<Channel> next = Arrays.asList(ar2, fr2, solo2);
+        check("reprise : autre liste ignorée", !h.follow(next, "B", false) && h.get(fr.url) != null);
+        check("reprise : chaque langue garde sa place", h.follow(next, "A", false) && h.get(fr2.url).position == 20 * m && h.get(ar2.url).position == 5 * m && h.get(solo2.url).position == 30 * m && h.get(fr.url) == null && h.list().size() == 3);
+        check("reprise : rien à changer ensuite", !h.follow(next, "A", false));
+        h = new History(new java.io.File("/nonexistent/h.json")); // kept before the language and the playlist were
+        h.update(ch("Heat (1995)", "http://h/x", 1), 7 * m, 100 * m, null);
+        h.update(ch("Ronin", "http://h/y", 1), 8 * m, 100 * m, null);
+        check("ancienne reprise : seulement si le nom est unique", h.follow(next, "A", true) && h.get(solo2.url).position == 8 * m && h.get("http://h/x") != null && h.get(fr2.url) == null);
 
         // Already recorded
         check("même épisode", same(e1, "FR| Dark S01E01") && same(e1, "Dark S01E01 VOSTFR") && same(e2, "FR| Dark S01E02"));

@@ -1,7 +1,5 @@
 package fr.moniptv.core;
 
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -13,11 +11,7 @@ import org.json.JSONObject;
 
 /** Favourites are known by their address, and by their name when the provider changes the address. Usable from any thread. */
 public final class Favorites {
-    private static final class Entry {
-        /** list: the playlist it comes from; empty, like name, until it has been seen once. */
-        String url, name = "", list = "";
-        int type;
-    }
+    private static final class Entry extends Moved.Item { }
 
     private Map<String, Entry> entries = new LinkedHashMap<>();
 
@@ -32,6 +26,7 @@ public final class Favorites {
                 e.name = o.optString("name");
                 e.list = o.optString("list");
                 e.type = o.optInt("type");
+                e.country = o.optString("country");
                 entries.put(e.url, e);
             }
         } catch (JSONException e) { json = null; }
@@ -45,7 +40,7 @@ public final class Favorites {
     public synchronized String json() {
         JSONArray a = new JSONArray();
         try {
-            for (Entry e : entries.values()) a.put(new JSONObject().put("url", e.url).put("name", e.name).put("list", e.list).put("type", e.type));
+            for (Entry e : entries.values()) a.put(new JSONObject().put("url", e.url).put("name", e.name).put("list", e.list).put("type", e.type).put("country", e.country));
         } catch (JSONException e) { throw new IllegalStateException(e); }
         return a.toString();
     }
@@ -64,9 +59,7 @@ public final class Favorites {
         }
         Entry e = new Entry();
         e.url = c.show != null ? c.show : c.url;
-        e.name = c.show != null ? "" : c.name;
-        e.type = c.type;
-        e.list = list;
+        if (c.show == null) e.from(c, list); else e.list = list;
         entries.put(e.url, e);
         return true;
     }
@@ -82,32 +75,11 @@ public final class Favorites {
     }
 
     /** Follows contents whose address changed in a new version of their playlist. True when something has to be saved. */
-    public synchronized boolean follow(List<Channel> channels, String list) {
-        if (entries.isEmpty() || channels.isEmpty()) return false;
-        boolean changed = false;
-        Set<String> here = new HashSet<>();
-        for (Channel c : channels) {
-            Entry e = entries.get(c.url);
-            if (e == null || !here.add(c.url)) continue;
-            if (!e.name.equals(c.name) || !e.list.equals(list) || e.type != c.type) {
-                e.name = c.name;
-                e.list = list;
-                e.type = c.type;
-                changed = true;
-            }
-        }
-        Map<String, Entry> lost = new HashMap<>();
-        for (Entry e : entries.values()) if (!here.contains(e.url) && e.list.equals(list) && !e.name.isEmpty() && !e.url.startsWith("series:")) lost.put(e.type + e.name, e);
-        if (lost.isEmpty()) return changed;
-        for (Channel c : channels) {
-            Entry e = here.contains(c.url) ? null : lost.remove(c.type + c.name);
-            if (e == null) continue;
-            e.url = c.url;
-            changed = true;
-        }
+    public synchronized boolean follow(List<Channel> channels, String list, boolean only) {
+        if (!Moved.follow(entries.values(), channels, list, only)) return false;
         Map<String, Entry> l = new LinkedHashMap<>();
-        for (Entry e : new ArrayList<>(entries.values())) l.put(e.url, e);
+        for (Entry e : entries.values()) l.put(e.url, e);
         entries = l;
-        return changed;
+        return true;
     }
 }

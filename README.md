@@ -8,6 +8,7 @@ Lecteur IPTV pour téléphone Android et Android TV (Android 7 ou plus récent).
 - Identifiant et mot de passe : serveur Xtream (l'adresse seule suffit, l'app construit `get.php`) ou lien M3U protégé (HTTP Basic)
 - Classement : Direct, Films, Séries, Favoris, puis par catégorie
 - Lecture avec un lecteur externe (VLC, MX Player…)
+- Téléchargement d'une saison entière, avec file d'attente
 - Pause des téléchargements, et reprise au même endroit après une coupure
 - Qualité et débit automatiques ou limités à la main, pour la lecture et pour l'enregistrement
 - Reprise des films, épisodes et enregistrements arrêtés avant la fin

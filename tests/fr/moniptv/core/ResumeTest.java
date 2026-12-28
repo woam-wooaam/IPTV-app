@@ -270,6 +270,24 @@ public class ResumeTest {
         String v = new String(read(d, "video.m3u8"));
         check("morceau absent du serveur : sauté", r.isComplete() && v.split("#EXTINF").length == PIECES && v.contains("DISCONTINUITY"));
 
+        // First start from the queue: nothing on the drive yet.
+        page = true;
+        d = dir();
+        StreamRecorder q = recorder("film.mp4", d, 0);
+        Unfinished none = new Unfinished();
+        none.clean = true;
+        q.resume(none, 0, 0);
+        t = start(q);
+        Thread.sleep(600);
+        check("file : attend un serveur occupé", !q.isFinished());
+        page = false;
+        t.join(20_000);
+        check("file : puis télécharge", q.isComplete() && whole("film.mp4", d));
+        q = recorder("master.m3u8", d = dir(), 0);
+        q.resume(none, 0, 0);
+        q.run();
+        check("file : film en morceaux", q.isComplete() && whole("master.m3u8", d));
+
         // No answer for good.
         StreamRecorder.waitMs = 600;
         d = dir();

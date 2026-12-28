@@ -225,6 +225,10 @@ public final class MainActivity extends Activity {
         pair.addView(Ui.button(this, "Récupérer par Wi-Fi", R.drawable.ic_wifi, v -> wifi()), Ui.lp(0, -2, 1));
         pair.addView(Ui.button(this, "Stockage", R.drawable.ic_storage, v -> storage()), Ui.margin(Ui.lp(0, -2, 1), gap, 0, 0, 0));
         recordingBar.addView(pair, Ui.lp(-1, -2, 0));
+        queueButton = Ui.button(this, "", R.drawable.ic_pause, v -> { if (RecordService.held()) RecordService.resumeQueue(); else RecordService.pauseAll(); });
+        queueButton.setOnLongClickListener(v -> { queueMenu(); return true; });
+        recordingBar.addView(queueButton, Ui.margin(Ui.lp(-1, -2, 0), 0, gap, 0, 0));
+        updateQueue();
         if (!tv) recordingBar.addView(Ui.button(this, "Envoyer sur ma TV", R.drawable.ic_tv, v -> chooseForTv()), Ui.margin(Ui.lp(-1, -2, 0), 0, gap, 0, 0));
         recordingBar.setVisibility(View.GONE);
 
@@ -452,7 +456,23 @@ public final class MainActivity extends Activity {
         lib.prefs().edit().putString("country", c).apply();
     }
 
+    private TextView queueButton;
+
+    private void updateQueue() {
+        int n = RecordService.waiting();
+        boolean held = RecordService.held();
+        queueButton.setVisibility(n > 0 || RecordService.films() > 1 ? View.VISIBLE : View.GONE);
+        queueButton.setText((held ? "Reprendre la file d'attente" : "Mettre tous les téléchargements en pause") + (n > 0 ? " (" + n + " en attente)" : ""));
+        queueButton.setCompoundDrawables(Ui.icon(this, held ? R.drawable.ic_play : R.drawable.ic_pause, held ? Ui.ACCENT : Ui.MUTED, 22), null, null, null);
+    }
+
+    private void queueMenu() {
+        new Ui.Menu(this, "File d'attente").add(RecordService.held() ? "Reprendre" : "Tout mettre en pause", () -> queueButton.performClick())
+                .add("Vider la file d'attente", () -> Ui.confirm(this, "Vider la file ?", "Les téléchargements en attente seront retirés. Ce qui est déjà téléchargé reste.", "Vider", RecordService::clearQueue)).show();
+    }
+
     private void loadRecordings() {
+        updateQueue();
         App.IO.execute(() -> {
             List<Recording> l = Recording.all(this);
             File target = Recording.target(this);
@@ -570,6 +590,10 @@ public final class MainActivity extends Activity {
                     red = true;
                     mark = R.drawable.ic_record;
                     sub = j.about();
+                } else if (r.queued()) {
+                    mark = R.drawable.ic_history;
+                    int p = RecordService.position(r.dir.getName());
+                    sub = (!r.error.isEmpty() ? r.error : RecordService.held() ? "File en pause" : p <= 1 ? "En attente, le prochain" : "En attente, n° " + p) + (r.bytes > 0 ? (r.percent >= 0 ? " · " + r.percent + " %" : "") + " · " + Text.size(r.bytes) : "");
                 } else if (r.paused()) {
                     mark = R.drawable.ic_pause;
                     sub = (r.error.isEmpty() ? "En pause" : "Interrompu, à reprendre") + (r.percent >= 0 ? " · " + r.percent + " %" : "") + " · " + Text.size(r.bytes);
@@ -603,6 +627,7 @@ public final class MainActivity extends Activity {
                     if (e != null) h.bar.setProgress(e.percent());
                 }
                 if (RecordService.byUrl(c.url) != null) { mark = R.drawable.ic_record; red = true; }
+                else if (RecordService.queued(c.url) != null) mark = R.drawable.ic_history;
                 else if (lib.isFavorite(c)) mark = R.drawable.ic_star;
             }
             h.name.setText(title);
@@ -739,15 +764,18 @@ public final class MainActivity extends Activity {
             RecordService.Job j = RecordService.job(r.dir);
             boolean paused = j == null && r.paused();
             Ui.Menu m = new Ui.Menu(this, r.title);
-            if (paused) m.add("Reprendre le téléchargement", () -> RecordService.resume(r.dir.getName(), false));
-            m.add(paused ? "Lire le début déjà téléchargé" : "Lire", () -> play(r));
-            m.add("Lire avec un lecteur externe", () -> {
+            boolean queued = paused && r.queued();
+            if (queued) queued(m, r.dir.getName());
+            else if (paused) m.add("Reprendre le téléchargement", () -> RecordService.resume(r.dir.getName()));
+            if (!paused || r.bytes > 0) m.add(paused ? "Lire le début déjà téléchargé" : "Lire", () -> play(r));
+            if (!paused || r.bytes > 0) m.add("Lire avec un lecteur externe", () -> {
                 Channel c = channel(r);
                 if (c != null) Players.elsewhere(this, c);
             });
             if (j != null) stopping(m, j);
             else {
-                if (paused) m.add("Garder tel quel, sans la suite", () -> App.IO.execute(() -> {
+                if (queued) { /* taking it out of the queue is above */ }
+                else if (paused) m.add("Garder tel quel, sans la suite", () -> App.IO.execute(() -> {
                     if (RecordService.isActive(r.dir)) return;
                     r.state = Recording.DONE;
                     r.error = "";
@@ -796,7 +824,7 @@ public final class MainActivity extends Activity {
         m.show();
     }
 
-    static String recordLabel(Channel c) { return RecordService.isPaused(c.url) ? "Reprendre le téléchargement" : had(c) ? "Enregistrer à nouveau" : "Enregistrer"; }
+    static String recordLabel(Channel c) { return RecordService.queued(c.url) != null ? "Dans la file d'attente" : RecordService.isPaused(c.url) ? "Reprendre le téléchargement" : had(c) ? "Enregistrer à nouveau" : "Enregistrer"; }
 
     private static boolean had(Channel c) {
         Recording r = Recorded.of(c);
@@ -809,10 +837,19 @@ public final class MainActivity extends Activity {
         if (r != null) m.add("Lire l'enregistrement", () -> play(a, r));
     }
 
+    private static void queued(Ui.Menu m, String id) {
+        if (RecordService.held()) m.add("Reprendre la file d'attente", RecordService::resumeQueue);
+        if (RecordService.position(id) > 1) m.add("Passer en premier", () -> RecordService.downloadNext(id));
+        m.add("Retirer de la file d'attente", () -> RecordService.unqueue(id));
+    }
+
     /** Adds the ways to stop. A live stream has no pause: what is broadcast meanwhile would be lost. */
     static Ui.Menu stopping(Ui.Menu m, RecordService.Job j) {
         if (!j.canPause()) return m.add("Arrêter l'enregistrement", () -> RecordService.stop(j));
-        return m.add("Mettre en pause", () -> RecordService.pause(j)).add("Arrêter et garder le début", () -> RecordService.stop(j));
+        boolean more = RecordService.waiting() > 0 || RecordService.films() > 1;
+        m.add(more ? "Mettre celui-ci en pause" : "Mettre en pause", () -> RecordService.pause(j));
+        if (more) m.add("Mettre tous les téléchargements en pause", RecordService::pauseAll);
+        return m.add("Arrêter et garder le début", () -> RecordService.stop(j));
     }
 
     /** For the buttons that switch a recording on and off. */
@@ -822,14 +859,24 @@ public final class MainActivity extends Activity {
 
     /** Also used by the player. */
     static void record(Activity a, Channel c) {
+        String waiting = RecordService.queued(c.url);
+        if (waiting != null) {
+            Ui.Menu m = new Ui.Menu(a, "Dans la file d'attente");
+            queued(m, waiting);
+            m.show();
+            return;
+        }
         if (Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED
                 && !App.me.library.prefs().getBoolean("askedNotifications", false)) {
             App.me.library.prefs().edit().putBoolean("askedNotifications", true).apply();
             a.requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, ASK_NOTIFICATIONS);
         }
-        if (c.type != Channel.LIVE) { begin(a, c, 0); return; }
+        if (c.type != Channel.LIVE) { download(Collections.singletonList(c)); return; }
         Ui.chooseLength(a, c.name, min -> begin(a, c, min));
     }
+
+    /** Films and episodes: each waits for its turn. */
+    static void download(List<Channel> l) { App.IO.execute(() -> RecordService.download(l, Recording.target(App.me))); }
 
     /** A drive may need seconds to wake up: the main thread must not wait for it. */
     private static void begin(Activity a, Channel c, int minutes) {

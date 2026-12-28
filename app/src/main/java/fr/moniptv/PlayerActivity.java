@@ -300,7 +300,7 @@ public final class PlayerActivity extends Activity implements Player.EventListen
     }
 
     private void tell(String s) {
-        String hint = RecordService.running() && !isLocal() ? "\nUn enregistrement est en cours : ton abonnement n'autorise peut-être qu'une connexion à la fois. Un film peut être mis en pause dans « Enregistrements »." : "";
+        String hint = RecordService.running() && !isLocal() ? "\nUn enregistrement est en cours : ton abonnement n'autorise peut-être qu'une connexion à la fois. Les téléchargements peuvent être mis en pause dans « Enregistrements »." : "";
         problem.setText(s + hint + "\n\n" + info());
         problem.setVisibility(View.VISIBLE);
     }

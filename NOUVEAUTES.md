@@ -1,4 +1,4 @@
-- Séries en plusieurs langues : choix de la version sur la fiche, et langue écrite devant chaque épisode
-- Un enregistrement n'est plus signalé que sur la bonne version, et son titre dit laquelle
-- L'épisode suivant reste dans la même langue
-- « AR » n'est plus pris pour l'Argentine quand la catégorie est arabe
+- « Télécharger la saison » sur la fiche d'une série, avec choix des épisodes
+- File d'attente : un téléchargement après l'autre (1 à 3 en même temps, dans « Débit et qualité »)
+- La file se met en pause d'un bouton et se retrouve après un redémarrage
+- « Reprendre », favoris et téléchargements en pause suivent les adresses quand le fournisseur les change

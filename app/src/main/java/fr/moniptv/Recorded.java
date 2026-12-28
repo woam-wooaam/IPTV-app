@@ -66,7 +66,7 @@ final class Recorded {
 
     static String label(Channel c, Recording r) {
         String p = r.percent >= 0 ? " · " + r.percent + " %" : "";
-        return (whole(r) ? "Enregistré" : r.paused() ? "Enregistrement en pause" + p : "Enregistré en partie" + p) + (match(c, source(c.url), r) == Owned.MAYBE ? " (version inconnue)" : "");
+        return (whole(r) ? "Enregistré" : r.queued() ? "En attente" + p : r.paused() ? "Enregistrement en pause" + p : "Enregistré en partie" + p) + (match(c, source(c.url), r) == Owned.MAYBE ? " (version inconnue)" : "");
     }
 
     /** Reads the folders again and tells the screens when something changed. */

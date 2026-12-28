@@ -12,8 +12,8 @@ import java.util.Properties;
  * What is needed to take up a film again. The address often holds the login of the subscription:
  * this file must stay in the app's private folder, never next to the recording, which may be on a USB drive.
  */
-public final class Unfinished {
-    public String url = "", userAgent, referrer;
+public final class Unfinished extends Moved.Item {
+    public String userAgent, referrer;
     public Auth auth;
     public long expected = -1, totalMs, maxMs;
     public int maxHeight = 1080;
@@ -24,6 +24,20 @@ public final class Unfinished {
     /** Automatic starts in a row that brought nothing, and the size at the last one. */
     public int tries;
     public long at;
+    /** Place in the queue. */
+    public long order;
+
+    /** Everything about the line of the playlist to download. */
+    public void line(Channel c, String list) {
+        url = c.url;
+        userAgent = c.userAgent;
+        referrer = c.referrer;
+        auth = c.auth;
+        from(c, list);
+    }
+
+    /** Points the notes to the new addresses of a new version of the playlist. True when some have to be saved. */
+    public static boolean follow(java.util.List<Unfinished> l, java.util.List<Channel> channels, String list, boolean only) { return Moved.follow(l, channels, list, only); }
 
     public void save(File f) throws IOException {
         Properties p = new Properties();
@@ -39,6 +53,11 @@ public final class Unfinished {
         p.setProperty("auto", String.valueOf(auto));
         p.setProperty("tries", String.valueOf(tries));
         p.setProperty("at", String.valueOf(at));
+        p.setProperty("order", String.valueOf(order));
+        p.setProperty("name", name);
+        p.setProperty("list", list);
+        p.setProperty("country", country);
+        p.setProperty("type", String.valueOf(type));
         f.getParentFile().mkdirs();
         File tmp = new File(f.getPath() + ".tmp");
         try (FileOutputStream o = new FileOutputStream(tmp)) {
@@ -66,6 +85,11 @@ public final class Unfinished {
             u.auto = p.getProperty("auto", "").equals("true");
             u.tries = Integer.parseInt(p.getProperty("tries", "0"));
             u.at = Long.parseLong(p.getProperty("at", "0"));
+            u.order = Long.parseLong(p.getProperty("order", "0"));
+            u.name = p.getProperty("name", "");
+            u.list = p.getProperty("list", "");
+            u.country = p.getProperty("country", "");
+            u.type = Integer.parseInt(p.getProperty("type", "0"));
             return u.url.isEmpty() ? null : u;
         } catch (IOException | IllegalArgumentException e) { return null; }
     }

@@ -386,8 +386,54 @@ public final class DetailActivity extends Activity {
             s.addView(row);
             page.addView(s, Ui.margin(Ui.lp(-1, -2, 0), 0, dp(10), 0, 0));
         }
+        TextView down = Ui.button(this, "Télécharger la saison…", R.drawable.ic_down, v -> downloadSeason());
+        down.setTag("downloadSeason");
+        page.addView(down, Ui.margin(Ui.lp(-2, -2, 0), 0, dp(10), 0, 0));
         episodeList = Ui.box(this, true); // filled by updateButtons()
         page.addView(episodeList, Ui.margin(Ui.lp(-1, -2, 0), 0, dp(10), 0, 0));
+    }
+
+    private void downloadSeason() {
+        List<String> all = Shows.versions(content);
+        if (all.isEmpty() || !version.isEmpty()) { chooseEpisodes(visible(), version); return; }
+        // All versions are on screen: nobody wants each episode in every language.
+        Ui.Menu m = new Ui.Menu(this, "Télécharger en quelle version ?");
+        for (String v : all) for (Channel c : content.episodes) if (v.equals(c.version)) {
+            m.add((c.country().isEmpty() ? "" : Countries.flag(c.country()) + "  ") + v, () -> chooseEpisodes(Shows.like(content.episodes, c), v));
+            break;
+        }
+        m.show();
+    }
+
+    private void chooseEpisodes(List<Channel> from, String kind) {
+        List<Channel> l = new ArrayList<>();
+        for (Channel c : from) if (c.season == season) l.add(c);
+        if (l.isEmpty()) { Toast.makeText(this, "Aucun épisode de cette saison dans cette version.", Toast.LENGTH_LONG).show(); return; }
+        String[] names = new String[l.size()];
+        boolean[] on = new boolean[l.size()];
+        for (int i = 0; i < names.length; i++) {
+            Channel c = l.get(i);
+            Recording r = Recorded.of(c);
+            boolean busy = RecordService.byUrl(c.url) != null, waits = RecordService.queued(c.url) != null;
+            String extra = Titles.parse(c.name).episodeTitle, code = label(c);
+            names[i] = (code.isEmpty() ? c.name : code + (extra.isEmpty() ? "" : " · " + extra)) + (busy ? " (en cours)" : waits ? " (en attente)" : r != null ? " (" + Recorded.label(c, r) + ")" : "");
+            on[i] = !busy && !waits && (r == null || !Recorded.whole(r));
+        }
+        android.app.AlertDialog d = new android.app.AlertDialog.Builder(this).setTitle((season > 0 ? "Saison " + season : "Épisodes") + (kind.isEmpty() ? "" : " · " + kind))
+                .setMultiChoiceItems(names, on, (x, i, yes) -> on[i] = yes).setNegativeButton("Annuler", null).setNeutralButton("Tout / rien", null).setPositiveButton("Télécharger", (x, w) -> {
+                    List<Channel> chosen = new ArrayList<>();
+                    for (int i = 0; i < on.length; i++) if (on[i]) chosen.add(l.get(i));
+                    if (chosen.isEmpty()) Toast.makeText(this, "Coche au moins un épisode.", Toast.LENGTH_LONG).show(); else MainActivity.download(chosen);
+                }).show();
+        // Set here so that the dialog stays open.
+        d.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            boolean any = false;
+            for (boolean b : on) any |= b;
+            for (int i = 0; i < on.length; i++) {
+                on[i] = !any;
+                d.getListView().setItemChecked(i, on[i]);
+            }
+        });
     }
 
     private void showSeason() {
@@ -411,7 +457,9 @@ public final class DetailActivity extends Activity {
             String own = had == null ? "" : "  ·  " + (Recorded.whole(had) ? "✓ " : "") + Recorded.label(c, had);
             TextView t = Ui.button(this, code.isEmpty() ? c.name + kind + own : code + kind + own + (extra.isEmpty() ? "" : "  ·  " + extra), running ? R.drawable.ic_record : R.drawable.ic_play, v -> play(c));
             if (running) t.setCompoundDrawables(Ui.icon(this, R.drawable.ic_record, Ui.REC, 22), null, null, null);
-            if (had != null) t.setCompoundDrawables(Ui.icon(this, Recorded.whole(had) ? R.drawable.ic_done : R.drawable.ic_pause, Ui.DONE, 22), null, null, null);
+            boolean waits = RecordService.queued(c.url) != null;
+            if (waits) t.setCompoundDrawables(Ui.icon(this, R.drawable.ic_history, Ui.ACCENT, 22), null, null, null);
+            else if (had != null) t.setCompoundDrawables(Ui.icon(this, Recorded.whole(had) ? R.drawable.ic_done : R.drawable.ic_pause, Ui.DONE, 22), null, null, null);
             if (c.url.equals(last)) t.setTextColor(Ui.ACCENT);
             t.setTag("episode" + c.url);
             t.setOnLongClickListener(v -> { menu(c); return true; });

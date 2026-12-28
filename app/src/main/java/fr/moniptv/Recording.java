@@ -22,6 +22,8 @@ public final class Recording {
     public static final String RUNNING = "running", DONE = "done", FAILED = "failed";
     /** A film that is not whole yet and can be taken up again: see note(). */
     public static final String PAUSED = "paused";
+    /** Waits for its turn to be downloaded, or for the rest of it. */
+    public static final String QUEUED = "queued";
 
     public File dir;
     public String title = "", logo = "", state = DONE, error = "";
@@ -70,7 +72,9 @@ public final class Recording {
         return r;
     }
 
-    boolean paused() { return state.equals(PAUSED); }
+    /** Not whole yet. */
+    boolean paused() { return state.equals(PAUSED) || queued(); }
+    boolean queued() { return state.equals(QUEUED); }
 
     private static long number(String s) {
         try { return s == null ? 0 : Long.parseLong(s); } catch (NumberFormatException e) { return 0; }
@@ -154,7 +158,13 @@ public final class Recording {
                 l.add(r.state.equals(RUNNING) ? RecordService.checked(r) : r);
             }
         }
-        Collections.sort(l, (a, b) -> Long.compare(b.started, a.started));
+        // What is running, then the queue in its order, then the rest.
+        java.util.Map<Recording, Integer> rank = new java.util.IdentityHashMap<>();
+        for (Recording r : l) {
+            int p = RecordService.isActive(r.dir) ? 0 : RecordService.position(r.dir.getName());
+            rank.put(r, p > 0 || RecordService.isActive(r.dir) ? p : r.queued() ? Integer.MAX_VALUE - 1 : Integer.MAX_VALUE);
+        }
+        Collections.sort(l, (a, b) -> rank.get(a).intValue() != rank.get(b).intValue() ? Integer.compare(rank.get(a), rank.get(b)) : Long.compare(b.started, a.started));
         return l;
     }
 

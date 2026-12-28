@@ -100,6 +100,8 @@ public final class Library {
     public SharedPreferences prefs() { return prefs; }
     public List<Playlist> playlists() { return playlists; }
 
+    String activeList() { return activeId == null ? "" : activeId; }
+
     public Playlist active() {
         for (Playlist p : playlists) if (p.id.equals(activeId)) return p;
         return null;
@@ -275,11 +277,14 @@ public final class Library {
         if (l.isEmpty()) return;
         gathering = true;
         String list = activeId;
+        boolean only = playlists.size() == 1;
+        history.playlist(list);
         App.IO.execute(() -> {
-            if (favorites.follow(l, list)) {
-                saveFavorites();
-                App.UI.post(this::changed);
-            }
+            boolean moved = false;
+            if (favorites.follow(l, list, only)) { saveFavorites(); moved = true; }
+            if (history.follow(l, list, only)) { history.save(); moved = true; }
+            RecordService.follow(l, list, only);
+            if (moved) App.UI.post(this::changed);
             List<Channel> series = Shows.group(l);
             App.UI.post(() -> {
                 if (l != channels) return;

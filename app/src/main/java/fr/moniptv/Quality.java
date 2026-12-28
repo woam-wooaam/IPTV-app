@@ -38,6 +38,9 @@ final class Quality {
         return Ui.isTv(App.me) ? watching ? 2_000_000 : 4_000_000 : watching ? 5_000_000 : 15_000_000;
     }
 
+    /** Films downloaded at the same time. One by default: many subscriptions allow a single connection. */
+    static int downloads() { return Math.max(1, prefs().getInt("downloads", 1)); }
+
     private static String height(int h) { return h == 0 ? "Automatique" : h == 2160 ? "4K au plus" : h + "p au plus"; }
     private static String speed(int s) { return s == 0 ? "Automatique" : s < 0 ? "Sans limite" : s + " Mo/s au plus"; }
 
@@ -55,6 +58,17 @@ final class Quality {
                 .add("Vitesse d'enregistrement : " + speed(s), () -> {
                     Ui.Menu m = new Ui.Menu(a, "Vitesse d'enregistrement des films");
                     for (int v : SPEEDS) m.add((v == s ? "✓  " : "") + speed(v), () -> prefs().edit().putInt("recordSpeed", v).apply());
+                    m.show();
+                })
+                .add("Téléchargements en même temps : " + downloads(), () -> {
+                    Ui.Menu m = new Ui.Menu(a, "Téléchargements en même temps");
+                    for (int v = 1; v <= 3; v++) {
+                        int n = v;
+                        m.add((v == downloads() ? "✓  " : "") + (v == 1 ? "1, l'un après l'autre (conseillé)" : v + ", si ton abonnement le permet"), () -> {
+                            prefs().edit().putInt("downloads", n).apply();
+                            RecordService.pump();
+                        });
+                    }
                     m.show();
                 }).show();
     }

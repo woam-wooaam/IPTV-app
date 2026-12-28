@@ -19,9 +19,8 @@ public final class History {
     /** Below this nothing is kept: the person was only having a look. */
     private static final long START = 30_000;
 
-    public static final class Entry {
-        public String url = "", name = "", logo = "", show = "", userAgent = "", referrer = "";
-        public int type;
+    public static final class Entry extends Moved.Item {
+        public String logo = "", show = "", userAgent = "", referrer = "";
         /** Milliseconds. duration 0: next episode, not started yet. */
         public long position, duration;
 
@@ -42,6 +41,8 @@ public final class History {
     }
 
     private final File file;
+    /** Playlist on screen: what is watched comes from it. */
+    private volatile String list = "";
     private final List<Entry> entries = new ArrayList<>();
     private int version;
 
@@ -59,6 +60,8 @@ public final class History {
                 e.userAgent = o.optString("agent");
                 e.referrer = o.optString("referrer");
                 e.type = o.optInt("type");
+                e.list = o.optString("list");
+                e.country = o.optString("country");
                 e.position = o.optLong("position");
                 e.duration = o.optLong("duration");
                 entries.add(e);
@@ -103,15 +106,14 @@ public final class History {
         put(entry(c, position, duration));
     }
 
-    private static Entry entry(Channel c, long position, long duration) {
+    private Entry entry(Channel c, long position, long duration) {
         Entry e = new Entry();
         e.url = c.url;
-        e.name = c.name;
+        e.from(c, c.url.startsWith("file:") ? "" : list);
         e.logo = !c.logo.isEmpty() ? c.logo : c.spareLogo;
         e.show = c.show == null ? "" : c.show;
         e.userAgent = c.userAgent == null ? "" : c.userAgent;
         e.referrer = c.referrer == null ? "" : c.referrer;
-        e.type = c.type;
         e.position = position;
         e.duration = duration;
         return e;
@@ -138,6 +140,17 @@ public final class History {
         }
     }
 
+    public void playlist(String id) { list = id; }
+
+    /** After a new version of the playlist was read: see Moved. True when something has to be saved. */
+    public synchronized boolean follow(List<Channel> channels, String from, boolean only) {
+        if (!Moved.follow(entries, channels, from, only)) return false;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < entries.size();) if (seen.add(entries.get(i).url)) i++; else entries.remove(i); // the most recent one stays
+        version++;
+        return true;
+    }
+
     /** The provider's login is part of the addresses. */
     public synchronized void replace(String before, String after) {
         for (Entry e : entries) e.url = e.url.replace(before, after);
@@ -150,7 +163,7 @@ public final class History {
         File tmp = new File(file.getPath() + ".tmp");
         try {
             for (Entry e : entries) a.put(new JSONObject().put("url", e.url).put("name", e.name).put("logo", e.logo).put("show", e.show).put("agent", e.userAgent)
-                    .put("referrer", e.referrer).put("type", e.type).put("position", e.position).put("duration", e.duration));
+                    .put("referrer", e.referrer).put("type", e.type).put("list", e.list).put("country", e.country).put("position", e.position).put("duration", e.duration));
             try (OutputStream o = new FileOutputStream(tmp)) { o.write(a.toString().getBytes(StandardCharsets.UTF_8)); }
             tmp.renameTo(file);
         } catch (IOException | JSONException e) { tmp.delete(); }
