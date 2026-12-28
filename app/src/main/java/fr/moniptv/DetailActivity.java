@@ -45,6 +45,9 @@ public final class DetailActivity extends Activity {
     private String problem = "";
     private int season = -1;
     private int request;
+    /** Rows on screen: a season can hold hundreds of episodes, and each row costs time on a TV box. */
+    private static final int STEP = 60;
+    private int rows = STEP;
     private LinearLayout episodeList;
     private TextView recordButton, favoriteButton;
     private final Runnable jobs = this::updateButtons;
@@ -67,7 +70,6 @@ public final class DetailActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         RecordService.LISTENERS.add(jobs);
-        if (content != null) updateButtons();
     }
 
     /** Back from the player: the place has moved. */
@@ -103,7 +105,7 @@ public final class DetailActivity extends Activity {
         App.IO.execute(() -> {
             Details d = new Details();
             String p = "";
-            try { d = Details.find(title, year, tv, url, key, cache, fresh); } catch (IOException | RuntimeException e) { p = Library.explain(e); }
+            try { d = Details.find(title, year, tv, url, key, cache, fresh); } catch (IOException | RuntimeException e) { p = Library.explain(e); } catch (OutOfMemoryError e) { p = "Mémoire insuffisante pour chercher les informations."; }
             Details found = d;
             String why = p;
             App.UI.post(() -> {
@@ -303,6 +305,7 @@ public final class DetailActivity extends Activity {
                 t.setTextColor(n == season ? Ui.ACCENT : Ui.TEXT);
                 t.setOnClickListener(v -> {
                     season = n;
+                    rows = STEP;
                     for (TextView o : chips) o.setTextColor(o == t ? Ui.ACCENT : Ui.TEXT);
                     showSeason();
                 });
@@ -314,9 +317,8 @@ public final class DetailActivity extends Activity {
             s.addView(row);
             page.addView(s, Ui.margin(Ui.lp(-1, -2, 0), 0, dp(10), 0, 0));
         }
-        episodeList = Ui.box(this, true);
+        episodeList = Ui.box(this, true); // filled by updateButtons()
         page.addView(episodeList, Ui.margin(Ui.lp(-1, -2, 0), 0, dp(10), 0, 0));
-        showSeason();
     }
 
     private void showSeason() {
@@ -324,8 +326,14 @@ public final class DetailActivity extends Activity {
         Object tag = f == null ? null : f.getTag();
         episodeList.removeAllViews();
         String last = last();
-        for (Channel c : content.episodes) {
-            if (c.season != season) continue;
+        List<Channel> all = new ArrayList<>();
+        int at = 0;
+        for (Channel c : content.episodes) if (c.season == season) {
+            if (c.url.equals(last)) at = all.size();
+            all.add(c);
+        }
+        rows = Math.max(rows, at + 10); // the current episode is always listed
+        for (Channel c : all.subList(0, Math.min(rows, all.size()))) {
             String extra = Titles.parse(c.name).episodeTitle, code = label(c);
             boolean running = RecordService.byUrl(c.url) != null;
             TextView t = Ui.button(this, code.isEmpty() ? c.name : code + (extra.isEmpty() ? "" : "  ·  " + extra), running ? R.drawable.ic_record : R.drawable.ic_play, v -> play(c));
@@ -334,6 +342,16 @@ public final class DetailActivity extends Activity {
             t.setTag("episode" + c.url);
             t.setOnLongClickListener(v -> { menu(c); return true; });
             episodeList.addView(t, Ui.margin(Ui.lp(-1, -2, 0), 0, 0, 0, dp(6)));
+        }
+        if (all.size() > rows) {
+            TextView more = Ui.button(this, "Afficher la suite (" + (all.size() - rows) + " épisodes)", R.drawable.ic_down, v -> {
+                int first = rows;
+                rows += STEP;
+                showSeason();
+                View next = episodeList.getChildAt(first);
+                if (next != null) next.requestFocus();
+            });
+            episodeList.addView(more, Ui.lp(-1, -2, 0));
         }
         View again = tag == null ? null : episodeList.findViewWithTag(tag);
         if (again != null) again.requestFocus();

@@ -1009,7 +1009,7 @@ public final class MainActivity extends Activity {
             s = new String(fr.moniptv.core.Http.readAll(in, 200_000), "UTF-8");
         } catch (IOException e) { return; } finally { f.delete(); }
         String log = s.length() > 6000 ? s.substring(0, 6000) : s;
-        new AlertDialog.Builder(this).setTitle("L'application s'est arrêtée la dernière fois").setMessage(log)
+        new AlertDialog.Builder(this).setTitle("L'application s'est fermée toute seule").setMessage(log)
                 .setPositiveButton("Partager", (d, w) -> {
                     try { startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, log), "Partager l'erreur")); } catch (ActivityNotFoundException ignored) { }
                 }).setNegativeButton("Fermer", null).show();

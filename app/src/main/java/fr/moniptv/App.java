@@ -1,11 +1,18 @@
 package fr.moniptv;
 
+import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.Application;
+import android.app.ApplicationExitInfo;
+import android.content.SharedPreferences;
+import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.PrintWriter;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -28,15 +35,63 @@ public final class App extends Application {
         me = this;
         Thread.UncaughtExceptionHandler before = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            if (library != null) try { Images.release(); } catch (Throwable ignored) { } // writing needs memory
             try (PrintWriter w = new PrintWriter(new FileOutputStream(crashFile()))) {
                 w.println("Mon IPTV " + Updater.installed(this).versionName + ", Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + "), "
                         + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL);
+                w.println("Écran : " + state().getString("doing", "") + ", mémoire " + memory());
                 e.printStackTrace(w);
-            } catch (Exception ignored) { }
+            } catch (Throwable ignored) { }
             if (before != null) before.uncaughtException(t, e);
         });
+        String end = crashFile().exists() ? null : suddenEnd();
+        if (end != null) try (PrintWriter w = new PrintWriter(new FileOutputStream(crashFile()))) { w.println(end); } catch (java.io.IOException ignored) { }
+        watchScreens();
         library = new Library(this);
         com.google.android.exoplayer2.ext.ffmpeg.FfmpegLibrary.setLibraries("ffmpeg");
+    }
+
+    /** Small file apart: what is on screen, written at once so that it survives a sudden end. */
+    static SharedPreferences state() { return me.getSharedPreferences("state", MODE_PRIVATE); }
+
+    static String memory() {
+        Runtime r = Runtime.getRuntime();
+        return (r.totalMemory() - r.freeMemory()) / 1_000_000 + " Mo sur " + r.maxMemory() / 1_000_000;
+    }
+
+    private void watchScreens() {
+        registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
+            private int shown;
+            @Override public void onActivityStarted(Activity a) {
+                shown++;
+                state().edit().putString("doing", a.getClass().getSimpleName()).putInt("version", Updater.installed(me).versionCode).commit();
+            }
+            @Override public void onActivityStopped(Activity a) { if (--shown == 0) state().edit().remove("doing").commit(); }
+            @Override public void onActivityCreated(Activity a, Bundle b) { }
+            @Override public void onActivityResumed(Activity a) { }
+            @Override public void onActivityPaused(Activity a) { }
+            @Override public void onActivitySaveInstanceState(Activity a, Bundle b) { }
+            @Override public void onActivityDestroyed(Activity a) { }
+        });
+    }
+
+    /** Null when the last run ended normally. Covers ends that Java does not see: native errors, lack of memory, freezes. */
+    private String suddenEnd() {
+        String doing = state().getString("doing", "");
+        int version = state().getInt("version", 0);
+        state().edit().remove("doing").commit();
+        if (doing.isEmpty() || version != Updater.installed(this).versionCode) return null; // an update also stops the app
+        String why = "raison inconnue";
+        if (Build.VERSION.SDK_INT >= 30) {
+            List<ApplicationExitInfo> l = ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getHistoricalProcessExitReasons(null, 0, 1);
+            if (l.isEmpty()) return null;
+            ApplicationExitInfo i = l.get(0);
+            String[] names = {"inconnue", "fin volontaire", "arrêtée par le système", "mémoire insuffisante", "erreur Java", "erreur native", "application figée", "échec au démarrage", "autorisation modifiée", "trop de ressources utilisées", "arrêtée par l'utilisateur"};
+            int r = i.getReason();
+            if (r == 1 || r == 8 || r == 10 || r == 11) return null;
+            why = (r < names.length ? names[r] : "code " + r) + (i.getDescription() == null ? "" : " (" + i.getDescription() + ")") + ", " + i.getPss() / 1000 + " Mo utilisés";
+        }
+        return "Mon IPTV " + Updater.installed(this).versionName + ", " + Build.MODEL + ", API " + Build.VERSION.SDK_INT + "\nÉcran : " + doing + "\nRaison : " + why;
     }
 
     @Override public void onTrimMemory(int level) {

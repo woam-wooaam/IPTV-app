@@ -1,20 +1,23 @@
 package fr.moniptv.core;
 
+import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.io.Reader;
 import java.io.UnsupportedEncodingException;
 import java.net.HttpURLConnection;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
@@ -33,8 +36,9 @@ public final class Details {
     private static final Pattern XTREAM = Pattern.compile("^(https?://[^/]+)/(movie|series)/([^/]+)/([^/]+)/(\\d+)(?:\\.\\w+)?$");
     private static final Pattern YOUTUBE = Pattern.compile("(?:v=|youtu\\.be/|embed/|^)([A-Za-z0-9_-]{11})(?:$|[?&#])");
     private static final Pattern YEAR = Pattern.compile("\\b((?:19|20)\\d{2})\\b");
-    /** Series lists of the providers seen since the start: they are large, one request each is enough. */
-    private static final Map<String, List<JSONObject>> SERIES = new HashMap<>();
+    private static final long DAY = 24L * 3600 * 1000, MAX_LIST = 80_000_000;
+    /** Providers that did not give their list of series since the start: not asked again. */
+    private static final Set<String> SILENT = new HashSet<>();
 
     public static final class BadKey extends IOException {
         BadKey() { super("Clé TMDB refusée"); }
@@ -62,7 +66,7 @@ public final class Details {
         IOException problem = null;
         String id = "";
         Details provider = new Details();
-        try { id = provider.xtream(title, year, series, url); } catch (IOException | JSONException e) { /* many providers do not offer it */ }
+        try { id = provider.xtream(title, year, series, url, cache); } catch (IOException | JSONException | RuntimeException e) { /* many providers do not offer it */ }
         if (!key.isEmpty()) {
             try { d.tmdb(title, year > 0 ? year : provider.year, series, id, key); } catch (IOException e) { problem = e; } catch (JSONException e) { problem = new IOException("Réponse TMDB illisible"); }
         }
@@ -166,7 +170,7 @@ public final class Details {
     // ---- Provider ----
 
     /** Returns the TMDB number when the provider gives it, or an empty text. */
-    private String xtream(String t, int y, boolean series, String url) throws IOException, JSONException {
+    private String xtream(String t, int y, boolean series, String url, File cache) throws IOException, JSONException {
         Matcher m = XTREAM.matcher(url);
         if (!m.matches()) return "";
         String api = m.group(1) + "/player_api.php?username=" + m.group(3) + "&password=" + m.group(4) + "&action=";
@@ -174,21 +178,8 @@ public final class Details {
         if (!series) {
             o = new JSONObject(get(api + "get_vod_info&vod_id=" + m.group(5), "")).optJSONObject("info");
         } else {
-            List<JSONObject> l;
-            synchronized (SERIES) {
-                l = SERIES.get(api);
-                if (l == null) {
-                    l = new ArrayList<>();
-                    SERIES.put(api, l); // also when it fails: no second try
-                    l.addAll(list(new JSONArray(get(api + "get_series", ""))));
-                }
-            }
-            int best = 49;
-            for (JSONObject s : l) {
-                Titles n = Titles.parse(str(s, "name"));
-                int score = Titles.score(t, y, n.title, null, n.year > 0 ? n.year : yearOf(any(s, "releaseDate", "release_date")));
-                if (score > best) { best = score; o = s; }
-            }
+            File f = seriesList(api, cache);
+            if (f != null) try (InputStream in = new FileInputStream(f)) { o = bestSeries(new InputStreamReader(new BufferedInputStream(in, 1 << 16), StandardCharsets.UTF_8), t, y); }
         }
         if (o == null) return "";
         summary = any(o, "plot", "description");
@@ -207,6 +198,81 @@ public final class Details {
         if (!isEmpty()) source = "ton fournisseur";
         String id = any(o, "tmdb_id", "tmdb");
         return id.matches("[1-9]\\d*") ? id : "";
+    }
+
+    /** A provider lists all its series at once, tens of megabytes sometimes: kept on disk for a day, never whole in memory. */
+    private static File seriesList(String api, File cache) throws IOException {
+        synchronized (SILENT) {
+            if (SILENT.contains(api)) return null;
+            File f = new File(cache, "series_" + Integer.toHexString(api.hashCode()) + ".dat");
+            if (f.exists() && System.currentTimeMillis() - f.lastModified() < DAY) return f;
+            cache.mkdirs();
+            File tmp = new File(f.getPath() + ".tmp");
+            boolean ok = false;
+            try {
+                HttpURLConnection c = new Http(null, null).open(api + "get_series", -1, -1);
+                try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(tmp)) {
+                    byte[] b = new byte[1 << 16];
+                    long total = 0;
+                    int n;
+                    while ((n = in.read(b)) > 0) {
+                        if ((total += n) > MAX_LIST) throw new IOException("Liste de séries trop longue");
+                        out.write(b, 0, n);
+                    }
+                } finally { c.disconnect(); }
+                ok = tmp.renameTo(f);
+                return ok ? f : null;
+            } finally {
+                if (!ok) { SILENT.add(api); tmp.delete(); }
+            }
+        }
+    }
+
+    /** Goes through the list one series at a time and keeps the best match only. */
+    static JSONObject bestSeries(Reader in, String t, int y) throws IOException, JSONException {
+        String k = Titles.key(t), start = k.substring(0, Math.min(5, k.length()));
+        char[] buf = new char[1 << 14];
+        StringBuilder one = new StringBuilder();
+        String found = null;
+        int n, depth = 0, best = 49;
+        boolean text = false, escaped = false, inside = false;
+        while ((n = in.read(buf)) > 0) for (int i = 0; i < n; i++) {
+            char c = buf[i];
+            if (inside && one.length() < 200_000) one.append(c);
+            if (text) {
+                if (escaped) escaped = false; else if (c == '\\') escaped = true; else if (c == '"') text = false;
+                continue;
+            }
+            if (c == '"') text = true;
+            else if (c == '{' || c == '[') {
+                if (depth == 1 && c == '{') { inside = true; one.setLength(0); one.append(c); }
+                depth++;
+            } else if (c == '}' || c == ']') {
+                depth--;
+                if (depth != 1 || !inside) continue;
+                inside = false;
+                String name = nameIn(one);
+                // Cheap test first: reading titles properly is slow, and nearly all of them are other series.
+                if (name == null || !Titles.key(name).contains(start)) continue;
+                Titles p = Titles.parse(name);
+                int year = p.year;
+                if (year == 0 && y > 0) try { year = yearOf(any(new JSONObject(one.toString()), "releaseDate", "release_date")); } catch (JSONException e) { continue; }
+                int score = Titles.score(t, y, p.title, null, year);
+                if (score > best) { best = score; found = one.toString(); }
+            }
+        }
+        return found == null ? null : new JSONObject(found);
+    }
+
+    private static String nameIn(StringBuilder o) throws JSONException {
+        int a = o.indexOf("\"name\"");
+        if (a < 0) return null;
+        a += 6;
+        while (a < o.length() && (o.charAt(a) == ' ' || o.charAt(a) == ':')) a++;
+        if (a >= o.length() || o.charAt(a) != '"') return null;
+        int e = a + 1;
+        while (e < o.length() && o.charAt(e) != '"') e += o.charAt(e) == '\\' ? 2 : 1;
+        return e >= o.length() ? null : new JSONArray("[" + o.substring(a, e + 1) + "]").getString(0);
     }
 
     // ---- Wikipedia ----

@@ -1,1 +1,2 @@
-- Recherche de mise à jour possible à tout moment, sans attendre une minute
+- Fiches de séries : beaucoup moins de mémoire utilisée avec les grosses offres, ouverture plus rapide des longues saisons
+- Si l'application se ferme toute seule, la raison s'affiche au retour, même sans message d'erreur
