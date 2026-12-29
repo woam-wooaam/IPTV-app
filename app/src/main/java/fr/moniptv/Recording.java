@@ -157,7 +157,9 @@ public final class Recording {
         File target = new File(to, dir.getName());
         Uri before = playUri();
         // Another folder of the same drive: nothing to copy, and no room needed.
-        if (!target.exists() && dir.renameTo(target)) { moved(before, target); return; }
+        boolean here = false;
+        for (Places.Place x : Places.all(App.me)) here |= x.folders().contains(to) && x.folders().contains(dir.getParentFile());
+        if (here && !target.exists() && dir.renameTo(target)) { moved(before, target); return; }
         moving = target;
         try { copy(target, to, p); } finally { moving = null; }
         // An original that stays for now is still in the list, to be deleted again.

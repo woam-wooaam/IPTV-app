@@ -35,7 +35,7 @@ def nodes():
 def find(text, exact=False):
     for n in nodes():
         t = n.get("text", "").replace("&apos;", "'").replace("&#39;", "'")
-        if t == text or not exact and text.lower() in t.lower():
+        if t.lower() == text.lower() or not exact and text.lower() in t.lower():
             a = list(map(int, re.findall(r"\d+", n["bounds"])))
             return ((a[0] + a[2]) // 2, (a[1] + a[3]) // 2)
     return None

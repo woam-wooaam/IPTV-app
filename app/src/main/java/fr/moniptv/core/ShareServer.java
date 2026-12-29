@@ -101,21 +101,24 @@ public final class ShareServer {
 
     private void listen() {
         while (!socket.isClosed()) {
+            Socket s = null;
             try {
-                Socket s = socket.accept();
+                Socket got = s = socket.accept();
                 workers.execute(() -> {
-                    synchronized (clients) { clients.add(s); }
-                    try (Socket c = s) {
+                    synchronized (clients) { clients.add(got); }
+                    try (Socket c = got) {
                         if (socket.isClosed()) return;
                         c.setSoTimeout(20000);
                         serve(c);
                     } catch (IOException | RuntimeException e) {
                         // The browser closed the connection: nothing to do.
                     } finally {
-                        synchronized (clients) { clients.remove(s); }
+                        synchronized (clients) { clients.remove(got); }
                     }
                 });
             } catch (IOException | RuntimeException e) {
+                // Came in just as the sharing stopped: without this the other side would wait for ever.
+                if (s != null) try { s.close(); } catch (IOException ignored) { }
                 if (socket.isClosed()) return;
             }
         }

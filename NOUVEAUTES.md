@@ -1,4 +1,4 @@
-- Accueil par rayons : reprendre, favoris, « Parce que tu as regardé… », sorties de l'année, comédies françaises, séries récentes et un rayon par genre
-- Versions d'un même film (4K, VF, VOSTFR…) regroupées sous une seule affiche, avec choix sur la fiche
-- Affiches et résumés manquants repris de Wikipédia, d'après le bon film et non d'après son seul titre
-- Recherche plus souple : « comédie française 2010 », « film années 90 vf », ou un titre avec une faute
+- Contrôle du stockage : ce qui prend la place sur chaque clé, et les restes cachés de téléchargements, déplacements ou envois interrompus
+- Ces restes peuvent être supprimés, ou remis dans « Enregistrements » quand la vidéo est lisible
+- Tous les dossiers de Mon IPTV présents sur la clé sont maintenant lus, pas seulement le dernier utilisé
+- Une suppression refusée par la clé est signalée, au lieu de laisser la place occupée sans rien dire

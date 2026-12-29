@@ -106,7 +106,7 @@ final class StorageCheck {
         b.append(Text.size(d.total)).append(" au total, ").append(Text.size(d.free)).append(" libres\n\n");
         if (d.place.locked) return b.append("Android n'autorise pas encore Mon IPTV à lire ce support.\n").toString();
         b.append("• Enregistrements visibles : ").append(d.count).append(", soit ").append(Text.size(d.shown)).append('\n');
-        if (d.cut > 0) b.append("   dont ").append(d.cut).append(d.cut > 1 ? " incomplets : " : " incomplet : ").append(Text.size(d.unfinished)).append(" (à supprimer dans « Enregistrements »)\n");
+        if (d.cut > 0) b.append("   dont ").append(d.cut).append(" en pause ou sans doute incomplet").append(d.cut > 1 ? "s : " : " : ").append(Text.size(d.unfinished)).append(" (à trier dans « Enregistrements »)\n");
         if (d.waiting > 0) b.append("   dont versions compressées qui attendent ton choix : ").append(Text.size(d.waiting)).append('\n');
         b.append("• Restes cachés de Mon IPTV : ").append(d.left.isEmpty() ? "aucun" : d.left.size() + ", soit " + Text.size(Leftovers.total(d.left))).append('\n');
         if (d.copies > 0) b.append("• Copies dans la galerie vidéo : ").append(Text.size(d.copies)).append('\n');
