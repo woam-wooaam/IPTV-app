@@ -243,11 +243,11 @@ if "dossier" in parts:
 need("film retrouvé", search(title, film))
 tap(film, True); wait("4K"); tap("Enregistrer")
 def made():
-    """The recording of this run, whole: the old one has a date that is known."""
-    if F: l = sh("ls -d %s/*/video-*" % F)
-    else: l = sh("ls -d /storage/emulated/0/Android/data/%s/files/Enregistrements/*/video-*" % P)
-    return [x for x in l.splitlines() if "/video-" in x and "20261201-101010" not in x and "20261202-101010" not in x and "No such" not in x]
-need("enregistré" + (" dans le dossier choisi" if F else ""), until(made, 60)); print(made()); time.sleep(3); shot("enregistre")
+    """The recording of this run: the old one has a date that is known."""
+    return [x for x in sh("ls -d %s/*/video-*" % F).splitlines() if "/video-" in x and "2026120" not in x.split("/")[-2] and "No such" not in x]
+# Android does not let this script read the usual folder: the page of the film tells.
+if F: need("enregistré dans le dossier choisi", until(made, 60)); print(made())
+need("fiche : enregistré", wait("Enregistré ·", seconds=60)); shot("enregistre")
 start("--ez recordings true")
 need("les enregistrements restent visibles", wait(title) and (not F or wait("Mes IPTV"))); shot("enregistrements")
 print(sh("dumpsys meminfo %s | grep -E 'TOTAL|Java Heap|Native Heap|Graphics'" % P))
