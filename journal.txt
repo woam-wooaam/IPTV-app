@@ -1,0 +1,31 @@
+  13 s  accueil
+ok     accueil : rayons
+ok     recherche d'un film
+  20 s  recherche-titre
+  toucher Madagascar (2005) (196, 1198)
+ok     versions proposées
+  22 s  fiche-film
+  toucher 4K (515, 902)
+  toucher Lire (176, 1094)
+ok     lecteur ouvert
+  30 s  lecture
+ok     retour après lecture
+  35 s  apres-lecture
+clé : None
+ok     film retrouvé
+  toucher Madagascar (2005) (196, 1198)
+  toucher Enregistrer (939, 1094)
+ok     fiche : enregistré
+  50 s  enregistre
+  toucher Fermer (575, 1140)
+ok     les enregistrements restent visibles
+  54 s  enregistrements
+  Native Heap    11066    10952        0        0    38912    20864    18047
+        TOTAL    27521    20684     2332        0    50322    28178    22143
+           Java Heap:     7800
+         Native Heap:    10952
+            Graphics:        0
+               TOTAL:    27521       TOTAL SWAP PSS:        0
+
+
+durée : 54 s, parcours : court
