@@ -93,7 +93,8 @@ def search(t, *shows):
     sh("input tap %d %d" % ((a[0] + a[2]) // 2, (a[1] + a[3]) // 2)); time.sleep(0.6)
     sh("input keyevent KEYCODE_MOVE_END")
     for _ in range(4): sh("input keyevent " + " ".join(["67"] * 10))
-    sh("input text '%s'" % t.replace(" ", "%s")); time.sleep(0.8); key("KEYCODE_ENTER"); time.sleep(1)
+    sh("input text '%s'" % t.replace(" ", "%s")); time.sleep(0.8); key("KEYCODE_ENTER")
+    time.sleep(2.5) # the shelves show the same film: its poster there plays it, the one in the results opens its page
     return wait(*shows, seconds=15) if shows else True
 
 # ---- What is kept ----
@@ -117,7 +118,7 @@ def need(what, ok):
 # This film comes three times in the list.
 film = json.load(open(folder + "/history.json"))[0]["name"][5:]
 title = re.sub(r" \(.*", "", film)
-sh("settings put global hidden_api_policy 1; svc wifi enable; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0")
+sh("settings put global hidden_api_policy 1; svc wifi enable; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put secure immersive_mode_confirmations confirmed")
 adb("install", "-r", "MonIPTV.apk")
 sh("pm grant %s android.permission.POST_NOTIFICATIONS" % P)
 own("mkdir -p shared_prefs files")
@@ -166,9 +167,10 @@ if tap(film, True):
     tap("4K")
     if not (find("Lire", True) and tap("Lire", True)): tap("Reprendre")
     need("lecteur ouvert", until(lambda: front("Player"), 15)); time.sleep(5); shot("lecture")
-    key("KEYCODE_BACK"); until(lambda: not front("Player"), 8)
-    if front("DetailActivity"): key("KEYCODE_BACK")
-    need("retour après lecture", until(lambda: front("MainActivity"), 10)); shot("apres-lecture")
+    for _ in range(4):
+        if front("MainActivity"): break
+        key("KEYCODE_BACK"); time.sleep(1.5)
+    need("retour après lecture", front("MainActivity")); shot("apres-lecture")
 else: need("fiche d'un film à plusieurs versions", False)
 
 # ---- A USB drive filled by interrupted work ----
@@ -238,7 +240,7 @@ if "dossier" in parts:
     tap("Accueil", True)
 
 # ---- Recording: always ----
-if not find(film, True): need("film retrouvé", search(title, film))
+need("film retrouvé", search(title, film))
 tap(film, True); wait("4K"); tap("Enregistrer")
 def made():
     """The recording of this run, whole: the old one has a date that is known."""

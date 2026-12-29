@@ -25,9 +25,7 @@ jobs:
 
       - name: Outils Android
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -yq --no-install-recommends openjdk-21-jdk-headless aapt apksigner zipalign zip \
-            android-sdk-platform-23 dalvik-exchange libasm-java android-framework-res libandroid-json-java
+          bash tools/ci-packages.sh
           sudo update-java-alternatives -s java-1.21.0-openjdk-amd64 || true
           echo "JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64" >> "$GITHUB_ENV"
           echo "/usr/lib/jvm/java-21-openjdk-amd64/bin" >> "$GITHUB_PATH"
