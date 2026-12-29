@@ -34,6 +34,13 @@ def nodes(again=False):
         if "<node" in x:
             screen = [dict(re.findall(r'([\w-]+)="([^"]*)"', n)) for n in re.findall(r"<node [^>]*>", x)]
             for n in screen: n["text"] = n.get("text", "").replace("&apos;", "'").replace("&#39;", "'")
+            # Another application of the emulator that stops hides ours.
+            other = next((n["text"] for n in screen if re.search(r"has stopped|keeps stopping|isn't responding", n["text"])), None)
+            close = next((n for n in screen if n["text"] in ("Close app", "Close", "Wait", "OK")), None)
+            if other and close and "Mon IPTV" not in other:
+                a = list(map(int, re.findall(r"\d+", close["bounds"])))
+                print("  fermé :", other); sh("input tap %d %d" % ((a[0] + a[2]) // 2, (a[1] + a[3]) // 2)); time.sleep(1)
+                continue
             read_at = time.time()
             return screen
         time.sleep(1)
@@ -118,7 +125,7 @@ def need(what, ok):
 # This film comes three times in the list.
 film = json.load(open(folder + "/history.json"))[0]["name"][5:]
 title = re.sub(r" \(.*", "", film)
-sh("settings put global hidden_api_policy 1; svc wifi enable; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put secure immersive_mode_confirmations confirmed")
+sh("settings put global hidden_api_policy 1; svc wifi enable; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0; settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed")
 adb("install", "-r", "MonIPTV.apk")
 sh("pm grant %s android.permission.POST_NOTIFICATIONS" % P)
 own("mkdir -p shared_prefs files")
