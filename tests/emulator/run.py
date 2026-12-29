@@ -79,7 +79,7 @@ if kind == "tv":
     key("KEYCODE_BACK"); time.sleep(3); shot("retour")
     need("retour à la liste", "MainActivity" in sh("dumpsys activity activities | grep -E 'ResumedActivity'"))
     need("filtres du rayon", bool(find("Les plus connus d'abord")))
-    tap("Accueil", True); time.sleep(4); key("KEYCODE_DPAD_RIGHT", *["KEYCODE_DPAD_DOWN"] * 2, *["KEYCODE_DPAD_RIGHT"] * 4, *["KEYCODE_DPAD_LEFT"] * 5); time.sleep(2); shot("retour-au-menu")
+    tap("Accueil", True); time.sleep(4); key("KEYCODE_DPAD_RIGHT", *["KEYCODE_DPAD_DOWN"] * 2, *["KEYCODE_DPAD_RIGHT"] * 4, *["KEYCODE_DPAD_LEFT"] * 18); time.sleep(2); shot("retour-au-menu")
     need("gauche ramène au menu", any(n.get("focused") == "true" and n.get("text") == "Accueil" for n in nodes()))
 else:
     size = re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1]; w, h = map(int, size)
