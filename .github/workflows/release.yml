@@ -56,6 +56,7 @@ jobs:
           CODE=$(jq .code version.json); TAG="v$(jq -r .version version.json)-build$CODE"
           LAST=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null | sed -nE 's/.*-build([0-9]+)$/\1/p' || true)
           if [ "${LAST:-0}" = "$CODE" ]; then echo "Version $CODE déjà publiée, rien à faire."; exit 0; fi
+          bash tools/check-trial.sh
           bash tools/check-release.sh MonIPTV.apk "${LAST:-0}"
           gh release create "$TAG" MonIPTV.apk --target "$GITHUB_SHA" --title "Mon IPTV $(jq -r .version version.json)" --notes-file NOUVEAUTES.md
 

@@ -87,3 +87,11 @@ Recompiler les décodeurs audio n'est utile que pour les changer : `bash native/
 ## Essai sur émulateurs
 
 Pousser une branche `essai/…` lance l'application sur Android 7, 11 (TV) et 14, avec une fausse liste (`tests/emulator`). Les captures arrivent sur les branches `captures/…`. Cette compilation est faite avec une clé jetable et n'est jamais publiée.
+
+Le message du commit choisit l'étendue. Sans indication : les trois appareils, essai court (accueil, fiche, lecture, enregistrement).
+
+- `[complet]` : tout
+- `[parcours dossier,menage]` : essai court plus ces parties (`accueil`, `recherche`, `menage`, `dossier`)
+- `[appareils tv]` : seulement ceux-là (`tv`, `tel14`, `tel7`)
+
+Une version n'est publiée que si les trois appareils ont réussi avec exactement ce contenu (`tools/check-trial.sh`).
