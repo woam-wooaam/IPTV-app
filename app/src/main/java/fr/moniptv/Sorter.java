@@ -206,7 +206,7 @@ final class Sorter {
             if (usable()) try { download(me, f); } catch (IOException | RuntimeException e) { problem = "Catalogue injoignable : " + Library.explain(e); }
             else if (!f.exists()) problem = "Pas de Wi-Fi : le catalogue sera téléchargé plus tard.";
         }
-        if (!f.exists()) { status = problem; return; }
+        if (!f.exists()) { status = problem; tell(me); return; }
         int day = (int) (f.lastModified() / (24L * 3600 * 1000)) + (prefs().getLong("facts", 0) >= FORMAT ? 100_000 * FORMAT : 0);
         // Several lines of the same film are one question.
         Map<String, Facts.Want> wants = new HashMap<>();
@@ -233,6 +233,7 @@ final class Sorter {
             problem = "Catalogue abîmé : il sera téléchargé de nouveau.";
         }
         status = problem == null ? "" : problem;
+        tell(me); // the home screen shows it
     }
 
     private static void download(int me, File f) throws IOException {

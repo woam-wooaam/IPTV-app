@@ -191,6 +191,7 @@ public final class MainActivity extends Activity {
         search.setCompoundDrawablePadding(dp(8));
         search.setCompoundDrawables(Ui.icon(this, R.drawable.ic_search, Ui.MUTED, 22), null, null, null);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS); // titles are not in the dictionary of the keyboard
         search.setText(query);
         search.addTextChangedListener(new Ui.Typed() {
             @Override void on(String s) {
@@ -850,8 +851,13 @@ public final class MainActivity extends Activity {
         if (RecordService.of(c) != null) { mark = R.drawable.ic_record; red = true; }
         else if (RecordService.waits(c)) mark = R.drawable.ic_history;
         else if (lib.isFavorite(c)) mark = R.drawable.ic_star;
-        finish(h, c.name, sub, mark, red);
+        finish(h, h.badge == null ? c.name : bare(c), sub, mark, red);
     }
+
+    private static final java.util.regex.Pattern PLACE = java.util.regex.Pattern.compile("^\\s*[|\\[(]?\\s*[A-Z]{2,3}\\s*(?:[|\\])]|\\s[-:]\\s)\\s*[-:|]?\\s*(?=\\S)");
+
+    /** Without the country in front, already written below: a poster is narrow. */
+    private static String bare(Channel c) { return c.type == Channel.LIVE || c.countries.length == 0 ? c.name : PLACE.matcher(c.name).replaceFirst(""); }
 
     private void finish(Holder h, String title, String sub, int mark, boolean red) {
         h.name.setText(title);

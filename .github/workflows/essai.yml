@@ -40,7 +40,10 @@ jobs:
           echo "/usr/lib/jvm/java-21-openjdk-amd64/bin" >> "$GITHUB_PATH"
 
       - name: Compiler
-        run: bash build.sh
+        run: |
+          # Debuggable, with a throwaway key: only here, to put the test list in place. Never published.
+          sed -i 's/^aapt package /aapt package --debug-mode /' build.sh
+          bash build.sh
 
       - name: Préparer la liste
         run: |

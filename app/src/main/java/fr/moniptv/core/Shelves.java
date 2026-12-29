@@ -32,6 +32,8 @@ public final class Shelves {
 
     private final int day;
     private final Set<Channel> used = new HashSet<>();
+    /** The same film may be listed under its French and its English title: it is shown once. */
+    private final Set<Integer> works = new HashSet<>();
     private final List<Shelf> out = new ArrayList<>();
 
     private Shelves(int day) { this.day = day; }
@@ -40,6 +42,8 @@ public final class Shelves {
     public static List<Shelf> make(List<Channel> films, List<Channel> shows, List<Channel> watched, int year, int day) {
         Shelves s = new Shelves(day);
         s.used.addAll(watched);
+        for (Channel c : watched) s.works.add(c.work);
+        s.works.remove(0);
         // Where French is known often enough, the rest would only be in the way.
         boolean filmsIn = french(films), showsIn = french(shows);
         List<Channel> all = new ArrayList<>(films);
@@ -121,9 +125,15 @@ public final class Shelves {
     private Shelf add(String title, List<Channel> from, Worth worth) {
         PriorityQueue<Object[]> best = new PriorityQueue<>(SIZE + 1, (a, b) -> Double.compare((Double) a[0], (Double) b[0]));
         for (Channel c : from) {
-            if (used.contains(c)) continue;
+            if (used.contains(c) || c.work > 0 && works.contains(c.work)) continue;
             double w = worth.of(c);
             if (w <= 0 || best.size() == SIZE && w <= (Double) best.peek()[0]) continue;
+            if (c.work > 0) {
+                Object[] twin = null;
+                for (Object[] o : best) if (((Channel) o[1]).work == c.work) twin = o;
+                // The one whose language is surer stays.
+                if (twin != null) { if (((Channel) twin[1]).french >= c.french) continue; best.remove(twin); }
+            }
             best.add(new Object[] {w, c});
             if (best.size() > SIZE) best.poll();
         }
@@ -133,6 +143,7 @@ public final class Shelves {
         Shelf s = new Shelf(title, l);
         if (l.size() < LEAST) return s; // too few: not shown, and its items may stand elsewhere
         used.addAll(l);
+        for (Channel c : l) if (c.work > 0) works.add(c.work);
         out.add(s);
         return s;
     }

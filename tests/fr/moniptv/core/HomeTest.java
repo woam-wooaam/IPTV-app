@@ -104,6 +104,14 @@ public class HomeTest {
         List<Shelves.Shelf> ours = Shelves.make(films, shows, new ArrayList<>(), 2027, 5);
         boolean ok = false;
         for (Shelves.Shelf x : ours) if (x.title.equals("Comédies françaises")) { ok = x.made && x.genre == 3 && x.fame; for (Channel c : x.items) ok &= c.made && (c.genres & 8) != 0; }
+        Channel vf = film("Le Voyage", 2027, "action", French.YES, 90), vo = film("The Journey", 2027, "action", French.LIKELY, 90);
+        vf.work = vo.work = 77;
+        List<Channel> twins = new ArrayList<>(films);
+        twins.add(vo);
+        twins.add(vf);
+        int times = 0;
+        for (int day = 0; day < 30; day++) for (Shelves.Shelf x : Shelves.make(twins, shows, new ArrayList<>(), 2026, day)) if (x.items.contains(vf)) { times++; if (x.items.contains(vo)) times = -1000; }
+        check("deux titres du même film : une seule affiche", times > 0);
         check("comédies françaises, et l'année dernière quand la nouvelle est vide", ok && ours.get(0).title.equals("Sorties 2026"));
         // What was watched
         File hf = new File(a[0], "h.json");

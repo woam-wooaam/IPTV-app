@@ -426,6 +426,7 @@ public final class Library {
     public static String explain(Throwable e) {
         if (e instanceof UnknownHostException) return "Pas de connexion Internet, ou adresse introuvable.";
         if (e instanceof java.net.SocketTimeoutException) return "Le serveur ne répond pas.";
+        if (e instanceof javax.net.ssl.SSLException) return "Connexion sécurisée refusée : vérifie la date de l'appareil. Un Android ancien peut aussi ne pas reconnaître le site.";
         if (e instanceof java.net.MalformedURLException) return "Adresse invalide.";
         return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
     }

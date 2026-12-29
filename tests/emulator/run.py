@@ -1,7 +1,7 @@
 """Uses the real app on an emulator, takes pictures, and fails when it stops. Usage: run.py phone|tv folder pictures"""
 import json, re, subprocess, sys, time
 kind, folder, shots = sys.argv[1:4]
-P = "fr.moniptv"; D = "/data/data/" + P
+P = "fr.moniptv"
 def adb(*a, check=True):
     r = subprocess.run(["adb"] + list(a), capture_output=True, timeout=180)
     if check and r.returncode: raise SystemExit("adb %s : %s" % (a, (r.stdout + r.stderr).decode(errors="replace")))
@@ -50,14 +50,17 @@ bad = []
 def need(what, ok):
     print(("ok     " if ok else "ECHEC  ") + what)
     if not ok: bad.append(what)
-adb("root", check=False); time.sleep(4); adb("wait-for-device")
+api = int(sh("getprop ro.build.version.sdk"))
+def own(c): return sh("run-as %s sh -c '%s'" % (P, c))
 sh("settings put global hidden_api_policy 1; svc wifi enable; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0")
 adb("install", "-r", "MonIPTV.apk")
 sh("pm grant %s android.permission.POST_NOTIFICATIONS" % P)
-user = sh("stat -c %u " + D).strip()
-sh("mkdir -p %s/shared_prefs %s/files" % (D, D))
-adb("push", folder + "/app.xml", D + "/shared_prefs/app.xml"); adb("push", folder + "/list.m3u", D + "/files/playlist_1.m3u"); adb("push", folder + "/history.json", D + "/files/history.json")
-sh("chown -R %s:%s %s/shared_prefs %s/files; restorecon -R %s" % (user, user, D, D, D))
+own("mkdir -p shared_prefs files")
+for f, to in (("app.xml", "shared_prefs/app.xml"), ("list.m3u", "files/playlist_1.m3u"), ("history.json", "files/history.json")):
+    adb("push", folder + "/" + f, "/data/local/tmp/" + f)
+    sh("chmod 644 /data/local/tmp/" + f)
+    own("cat /data/local/tmp/%s > %s" % (f, to))
+print(own("ls -l files shared_prefs"))
 sh("logcat -c; logcat -b crash -c")
 print(sh("am start -W -n %s/.MainActivity" % P))
 time.sleep(6); shot("ouverture")
@@ -86,7 +89,7 @@ need("champ de recherche", edit is not None)
 def search(t, name):
     a = list(map(int, re.findall(r"\d+", edit["bounds"])))
     sh("input tap %d %d" % ((a[0] + a[2]) // 2, (a[1] + a[3]) // 2)); time.sleep(1)
-    key("KEYCODE_MOVE_END"); sh("input keyevent " + " ".join(["67"] * 40)); sh("input text '%s'" % t.replace(" ", "%s")); time.sleep(2); key("KEYCODE_ENTER"); time.sleep(6); shot(name)
+    key("KEYCODE_MOVE_END"); [sh("input keyevent " + " ".join(["67"] * 10)) for _ in range(4)]; sh("input text '%s'" % t.replace(" ", "%s")); time.sleep(2); key("KEYCODE_ENTER"); time.sleep(6); shot(name)
 if edit:
     tap("Accueil", True); time.sleep(3)
     search("comedie francaise 2010", "recherche-genre"); search("forestgump", "recherche-faute")
@@ -103,6 +106,8 @@ if tap(film, True):
 else: need("fiche d'un film à plusieurs versions", False)
 sh("am force-stop " + P); sh("am start -W -n %s/.MainActivity" % P); time.sleep(15); shot("relance")
 print(sh("dumpsys meminfo %s | grep -E 'TOTAL|Java Heap|Native Heap|Graphics'" % P))
-print(sh("run-as %s true; cat %s/files/crash.txt 2>/dev/null" % (P, D)))
-need("aucune erreur enregistrée", not sh("cat %s/files/crash.txt 2>/dev/null" % D).strip())
+report = own("cat files/crash.txt 2>/dev/null")
+print(report)
+# Before Android 11 the system does not say that the stop above was asked for.
+if api >= 30: need("aucune erreur enregistrée", not report.strip())
 sys.exit(1 if bad else 0)
