@@ -108,6 +108,43 @@ if tap(film, True):
         need("lecteur ouvert", "Player" in sh("dumpsys activity activities | grep -E 'ResumedActivity'"))
         key("KEYCODE_BACK"); time.sleep(3); key("KEYCODE_BACK"); time.sleep(3); shot("apres-lecture")
 else: need("fiche d'un film à plusieurs versions", False)
+# ---- A USB drive filled by interrupted work ----
+def usb():
+    """A real FAT32 drive made by Android itself. None when this image cannot."""
+    sh("sm set-virtual-disk true"); time.sleep(6)
+    disk = sh("sm list-disks").split()
+    if not disk: return None
+    sh("sm partition %s public" % disk[0]); time.sleep(10)
+    v = [l.split() for l in sh("sm list-volumes public").splitlines() if "mounted" in l and "unmounted" not in l]
+    return "/storage/" + v[0][-1] if v else None
+drive = usb() if api >= 30 else None
+print("clé :", drive, sh("sm list-disks; sm list-volumes all"))
+if drive:
+    sh("appops set %s MANAGE_EXTERNAL_STORAGE allow" % P)
+    R = drive + "/Mon\\ IPTV/Enregistrements"
+    sh("mkdir -p %s/20261201-101010-001 %s/20261202-101010-002 %s/LOST.DIR %s/Photos" % (R, R, drive, drive))
+    old = "touch -t 202612010101 "
+    adb("push", folder + "/video.mp4", "/data/local/tmp/video.mp4")
+    sh("cp /data/local/tmp/video.mp4 %s/20261201-101010-001/video-000.mp4; cp /data/local/tmp/video.mp4 %s/20261202-101010-002/video-000.mp4; %s %s/2026120*/* %s/2026120*" % (R, R, old, R, R))
+    sh("dd if=/dev/zero of=%s/LOST.DIR/00012 bs=1048576 count=30; dd if=/dev/zero of=%s/Photos/a.jpg bs=1048576 count=25" % (drive, drive))
+    print(sh("ls -lR %s; df %s" % (drive, drive)))
+    sh("am force-stop " + P); sh("am start -W -n %s/.MainActivity" % P); time.sleep(12)
+    tap("Essai", True); time.sleep(2)
+    for _ in range(3):
+        if find("Contrôler la place"): break
+        sh("input swipe 500 900 500 300 300"); time.sleep(1)
+    tap("Contrôler la place"); time.sleep(8); shot("place-utilisee")
+    texts = " ".join(n.get("text", "") for n in nodes())
+    print(texts)
+    need("restes trouvés sur la clé", "Restes cachés de Mon IPTV : 2" in texts and "Fragments" in texts and "Photos" in texts)
+    tap("Nettoyer"); time.sleep(2); shot("restes")
+    tap("Enregistrement sans fiche"); time.sleep(1); tap("Remettre dans"); time.sleep(8); shot("un-remis")
+    texts = " ".join(n.get("text", "") for n in nodes())
+    need("un remis, un reste", "Restes cachés de Mon IPTV : 1" in texts and "visibles : 1" in texts)
+    tap("Nettoyer"); time.sleep(2); tap("Enregistrement sans fiche"); time.sleep(1); tap("Supprimer", True); time.sleep(1); tap("Supprimer", True); time.sleep(8); shot("nettoye")
+    left = sh("ls %s; ls %s/Photos %s/LOST.DIR" % (R, drive, drive)); print(left)
+    need("seul le reste choisi est supprimé", left.count("20261") == 1 and "a.jpg" in left and "00012" in left)
+    key("KEYCODE_BACK")
 sh("am force-stop " + P); sh("am start -W -n %s/.MainActivity" % P); time.sleep(15); shot("relance")
 print(sh("dumpsys meminfo %s | grep -E 'TOTAL|Java Heap|Native Heap|Graphics'" % P))
 report = own("cat files/crash.txt 2>/dev/null")

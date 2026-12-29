@@ -97,6 +97,14 @@ public final class RecordService extends Service {
     private WifiManager.WifiLock wifi;
     private int nextNote = 100;
 
+    /** Folders being written to, or waiting for their turn. */
+    static java.util.Set<String> folders() {
+        java.util.Set<String> s = new java.util.HashSet<>();
+        synchronized (JOBS) { s.addAll(JOBS.keySet()); }
+        for (Waiting w : QUEUE.list()) s.add(w.info.dir.getPath());
+        return s;
+    }
+
     public static boolean isActive(File dir) { synchronized (JOBS) { return JOBS.containsKey(dir.getPath()); } }
     public static boolean running() { synchronized (JOBS) { return !JOBS.isEmpty(); } }
     public static Job job(File dir) { synchronized (JOBS) { return JOBS.get(dir.getPath()); } }

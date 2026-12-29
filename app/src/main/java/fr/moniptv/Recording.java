@@ -104,15 +104,16 @@ public final class Recording {
     /** Folders that can hold recordings and are reachable now. Reads the disk. */
     private static List<File> volumes(Context c) {
         List<File> l = new ArrayList<>();
-        for (Places.Place p : Places.all(c)) if (!p.locked) l.add(p.dir);
+        for (Places.Place p : Places.all(c)) if (!p.locked) l.addAll(p.folders());
         return l;
     }
 
     /** The chosen folder, or internal memory when its drive is not there. */
     public static File target(Context c) {
-        List<File> v = volumes(c);
-        for (File f : v) if (f.getPath().equals(wanted())) return f;
-        return v.get(0);
+        List<Places.Place> all = Places.all(c);
+        // Android may give another folder of the same drive than last time.
+        for (Places.Place p : all) if (!p.locked) for (File f : p.folders()) if (f.getPath().equals(wanted())) return p.dir;
+        return all.get(0).dir;
     }
 
     static String wanted() { return App.me.library.prefs().getString("volume", ""); }
@@ -148,15 +149,38 @@ public final class Recording {
         return null;
     }
 
+    /** Folder that a move is filling. */
+    static volatile File moving;
+
     /** Copies to another drive, checks the sizes, then deletes the original. */
     void move(File to, Remux.Progress p) throws IOException {
         File target = new File(to, dir.getName());
+        Uri before = playUri();
+        // Another folder of the same drive: nothing to copy, and no room needed.
+        if (!target.exists() && dir.renameTo(target)) { moved(before, target); return; }
+        moving = target;
+        try { copy(target, to, p); } finally { moving = null; }
+        // An original that stays for now is still in the list, to be deleted again.
+        delete();
+        moved(before, target);
+    }
+
+    private void moved(Uri before, File target) {
+        dir = target;
+        Uri after = playUri();
+        if (before != null && after != null) {
+            App.me.library.history.replace(before.toString(), after.toString());
+            App.me.library.history.save();
+        }
+        Recorded.refresh();
+    }
+
+    private void copy(File target, File to, Remux.Progress p) throws IOException {
         if (!target.mkdirs()) throw new IOException("Écriture impossible sur ce support");
         File[] files = dir.listFiles();
         if (files == null) throw new IOException("Enregistrement introuvable");
         long total = 0, done = 0;
         for (File f : files) total += f.length();
-        Uri before = playUri();
         try {
             if (to.getUsableSpace() < total + 100_000_000) throw new IOException("Pas assez de place sur ce support");
             byte[] b = new byte[1 << 17];
@@ -182,13 +206,19 @@ public final class Recording {
             target.delete();
             throw e;
         }
-        delete();
-        dir = target;
-        Uri after = playUri();
-        if (before != null && after != null) {
-            App.me.library.history.replace(before.toString(), after.toString());
-            App.me.library.history.save();
-        }
+    }
+
+    /** Gives a description back to a folder that lost its own. False when there is nothing to play. */
+    static boolean recover(File dir) {
+        Recording r = new Recording();
+        r.dir = dir;
+        r.title = dir.getName();
+        r.started = dir.lastModified();
+        if (r.playUri() == null) return false;
+        r.repair();
+        if (r.title.equals(dir.getName())) r.title = "Enregistrement retrouvé du " + new java.text.SimpleDateFormat("d MMMM yyyy à HH:mm", java.util.Locale.FRENCH).format(new java.util.Date(r.started));
+        try { r.save(); } catch (IOException e) { return false; }
+        return true;
     }
 
     /** Newest first. Reads the disk: call it off the main thread. */
@@ -257,11 +287,18 @@ public final class Recording {
         return Uri.fromFile(index.exists() ? index : v.get(0));
     }
 
-    public void delete() {
-        RecordService.forget(dir.getName());
+    /** False when the drive refuses: it then stays in the list, since its room is still taken. */
+    public boolean delete() {
         File[] fs = dir.listFiles();
-        if (fs != null) for (File f : fs) f.delete();
-        dir.delete();
+        boolean gone = true;
+        File info = new File(dir, "info.properties");
+        if (fs != null) for (File f : fs) if (!f.equals(info) && !f.delete() && f.exists()) gone = false;
+        if (gone) {
+            RecordService.forget(dir.getName());
+            info.delete();
+            dir.delete();
+        }
         Recorded.refresh();
+        return gone && !dir.exists();
     }
 }

@@ -15,9 +15,22 @@ final class Places {
     static final class Place {
         String label;
         File dir;
+        /** Top of a removable drive, or null. */
+        File root;
+        /** Other folders of this drive that earlier versions, or another permission, may have used. */
+        final List<File> others = new ArrayList<>();
         boolean removable;
         /** The drive is there, but Android wants a permission first. */
         boolean locked;
+
+        /** Every folder of recordings here, the one in use first. */
+        List<File> folders() {
+            List<File> l = new ArrayList<>(others);
+            l.add(0, dir);
+            return l;
+        }
+
+        private void other(File f) { if (!f.equals(dir) && !others.contains(f) && f.isDirectory()) others.add(f); }
     }
 
     private Places() {}
@@ -31,6 +44,8 @@ final class Places {
         in.label = "Mémoire interne";
         in.dir = !own.isEmpty() && writable(own.get(0)) ? own.get(0) : new File(c.getFilesDir(), "Enregistrements");
         in.dir.mkdirs();
+        in.other(new File(c.getFilesDir(), "Enregistrements"));
+        if (!own.isEmpty()) in.other(own.get(0));
         l.add(in);
         List<StorageVolume> volumes = ((StorageManager) c.getSystemService(Context.STORAGE_SERVICE)).getStorageVolumes();
         for (StorageVolume v : volumes) {
@@ -41,12 +56,16 @@ final class Places {
             String name = v.getDescription(c);
             p.label = name == null || name.isEmpty() ? "Support amovible" : name;
             p.removable = true;
+            p.root = root;
             // The app's own folder needs no permission; many TV boxes only give it for some drives.
             for (File f : own) if (inside(f, root) && writable(f)) p.dir = f;
             if (p.dir == null) {
                 p.dir = new File(root, "Mon IPTV/Enregistrements");
                 p.locked = !writable(p.dir);
             }
+            for (File f : own) if (inside(f, root)) p.other(f);
+            p.other(new File(root, "Mon IPTV/Enregistrements"));
+            p.other(new File(root, "Android/data/" + c.getPackageName() + "/files/Enregistrements"));
             l.add(p);
         }
         // Devices that do not list the drive above but still give a folder on it.
@@ -58,6 +77,8 @@ final class Places {
             p.label = "Support amovible";
             p.dir = own.get(i);
             p.removable = true;
+            String[] parts = p.dir.getPath().split("/");
+            if (parts.length > 3 && parts[1].equals("storage")) p.root = new File("/storage/" + parts[2]);
             l.add(p);
         }
         return l;

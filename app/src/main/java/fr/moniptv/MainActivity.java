@@ -560,6 +560,7 @@ public final class MainActivity extends Activity {
         App.IO.execute(() -> {
             List<Recording> l = Recording.all(this);
             CompressService.clean(l);
+            StorageCheck.tidy();
             File target = Recording.target(this);
             long free = target.getUsableSpace();
             App.UI.post(() -> {
@@ -1217,7 +1218,7 @@ public final class MainActivity extends Activity {
                 else if (!paused && !r.compressed && r.bytes > 0) m.add("Compresser (expérimental)", () -> compress(r));
                 m.add("Supprimer", () -> Ui.confirm(this, "Supprimer ?", "« " + r.title + " » sera effacé définitivement.", "Supprimer", () -> App.IO.execute(() -> {
                     if (RecordService.isActive(r.dir)) { say("Téléchargement en cours : mets-le d'abord en pause."); return; }
-                    r.delete();
+                    if (!r.delete()) say("Suppression impossible : la clé est peut-être en lecture seule ou abîmée.");
                     App.UI.post(this::loadRecordings);
                 })));
             }
@@ -1476,6 +1477,7 @@ public final class MainActivity extends Activity {
         });
         m.add("Résumés plus complets (clé TMDB, facultatif)", () -> DetailActivity.askKey(this, () -> { }));
         m.add("Stockage des enregistrements", this::storage);
+        m.add("Contrôler la place utilisée", this::check);
         m.add("Réception depuis un téléphone", () -> TvLink.settings(this));
         m.add("Débit et qualité", () -> Quality.choose(this));
         m.add("Lecteur vidéo", () -> Players.choose(this));
@@ -1601,7 +1603,7 @@ public final class MainActivity extends Activity {
     }
 
     private void storage() {
-        places("Où enregistrer ?", p -> {
+        places("Où enregistrer ?", "Contrôler la place utilisée", this::check, p -> {
             lib.prefs().edit().putString("volume", p.dir.getPath()).apply();
             toast("Prochains enregistrements : " + p.label);
             refresh();
@@ -1609,7 +1611,11 @@ public final class MainActivity extends Activity {
     }
 
     /** Lets the person choose a drive that can be used now, and explains what to do for the others. */
-    private void places(String title, Ui.Pick<Places.Place> done) {
+    private void places(String title, Ui.Pick<Places.Place> done) { places(title, null, null, done); }
+
+    private void check() { StorageCheck.show(this, this::refresh, this::unlock); }
+
+    private void places(String title, String more, Runnable action, Ui.Pick<Places.Place> done) {
         App.IO.execute(() -> {
             List<Places.Place> l = Places.all(getApplicationContext());
             File now = Recording.target(getApplicationContext());
@@ -1620,6 +1626,7 @@ public final class MainActivity extends Activity {
                 if (l.size() == 1) m.add("Aucun support amovible trouvé : que faire ?", () -> new AlertDialog.Builder(this).setTitle("Clé USB, disque ou carte SD")
                         .setMessage("Branche le support, attends quelques secondes, puis rouvre ce menu.\n\nFormate-le en exFAT si tes enregistrements dépassent 4 Go. S'il n'apparaît pas, vérifie dans les réglages de stockage de l'appareil qu'il est reconnu comme stockage amovible.")
                         .setPositiveButton("Fermer", null).show());
+                if (more != null) m.add(more, action);
                 m.show();
             });
         });

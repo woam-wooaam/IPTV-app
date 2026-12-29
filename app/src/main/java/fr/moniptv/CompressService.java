@@ -49,6 +49,12 @@ public final class CompressService extends Service {
     }
 
     static boolean busy(File dir) { return work(dir) != null; }
+    static java.util.Set<String> folders() {
+        java.util.Set<String> s = new java.util.HashSet<>();
+        synchronized (WORKS) { for (Work w : WORKS) s.add(w.info.dir.getPath()); }
+        return s;
+    }
+
     static boolean running() { synchronized (WORKS) { return !WORKS.isEmpty(); } }
 
     /** One line, or null when this recording is not being compressed. */
