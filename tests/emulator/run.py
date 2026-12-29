@@ -148,6 +148,7 @@ if drive:
 # ---- A folder chosen by the person ----
 sh("pm grant %s android.permission.WRITE_EXTERNAL_STORAGE; appops set %s MANAGE_EXTERNAL_STORAGE allow" % (P, P))
 sh("am force-stop " + P); sh("am start -W -n %s/.MainActivity" % P); time.sleep(12)
+if api < 30: tap("Fermer", True); time.sleep(1) # the stop above is taken for a crash there
 def scroll_to(t):
     for _ in range(4):
         if find(t): return tap(t)
@@ -178,7 +179,7 @@ if tap(film, True):
 made = sh("ls -l %s %s/*" % (F, F)); print(made)
 need("enregistré dans le dossier choisi", any(l.startswith("d") and time.strftime("%Y") in l and not "20261201-101010" in l for l in made.splitlines()) and "video-" in made)
 need("fichier de l'utilisateur intact", "travail.tmp" in sh("ls %s/Films" % top))
-sh("am force-stop " + P); sh("am start -W -n %s/.MainActivity --ez recordings true" % P); time.sleep(10); shot("enregistrements")
+sh("am force-stop " + P); sh("am start -W -n %s/.MainActivity --ez recordings true" % P); time.sleep(10); tap("Fermer", True) if api < 30 else None; time.sleep(2); shot("enregistrements")
 need("les enregistrements restent visibles", bool(find("Mes IPTV")))
 tap("Accueil", True); time.sleep(2)
 sh("am force-stop " + P); sh("am start -W -n %s/.MainActivity" % P); time.sleep(15); shot("relance")
