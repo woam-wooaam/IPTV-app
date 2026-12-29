@@ -236,7 +236,7 @@ final class Sorter {
     }
 
     private static void download(int me, File f) throws IOException {
-        status = "Téléchargement du catalogue (7 Mo)…";
+        status = "Téléchargement du catalogue (10 Mo)…";
         File tmp = new File(f.getPath() + ".tmp");
         HttpURLConnection c = new Http(null, null).open(facts, -1, -1);
         long total = 0;

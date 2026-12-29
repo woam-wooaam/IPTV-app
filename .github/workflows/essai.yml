@@ -56,12 +56,13 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
           SDK=$ANDROID_HOME; export PATH="$SDK/cmdline-tools/latest/bin:$SDK/emulator:$SDK/platform-tools:$PATH"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager --install emulator platform-tools '${{ matrix.image }}' | tail -2
           echo no | avdmanager create avd -n essai -k '${{ matrix.image }}' -d '${{ matrix.appareil }}' --force
           echo "$SDK/platform-tools" >> "$GITHUB_PATH"
           nohup emulator -avd essai -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 -cores 3 > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          for i in $(seq 100); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 4; done
+          for i in $(seq 75); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 4; done
           adb shell getprop ro.build.version.release
 
       - name: Essayer
