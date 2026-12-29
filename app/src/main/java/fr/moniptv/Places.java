@@ -17,6 +17,10 @@ final class Places {
         File dir;
         /** Top of a removable drive, or null. */
         File root;
+        /** Where the person can walk through the folders, or null. */
+        File top;
+        /** The folder that this app takes when none was chosen. */
+        File usual;
         /** Other folders of this drive that earlier versions, or another permission, may have used. */
         final List<File> others = new ArrayList<>();
         boolean removable;
@@ -29,6 +33,8 @@ final class Places {
             l.add(0, dir);
             return l;
         }
+
+        boolean chosen() { return !dir.equals(usual); }
 
         private void other(File f) { if (!f.equals(dir) && !others.contains(f) && f.isDirectory()) others.add(f); }
     }
@@ -81,7 +87,49 @@ final class Places {
             if (parts.length > 3 && parts[1].equals("storage")) p.root = new File("/storage/" + parts[2]);
             l.add(p);
         }
+        String wanted = Recording.wanted();
+        for (Place p : l) {
+            p.usual = p.dir;
+            p.top = p.removable ? p.root : Environment.getExternalStorageDirectory();
+            if (p.top == null) continue;
+            for (File f : chosen()) {
+                if (!inside(f, p.top) || p.usual.equals(f)) continue;
+                if (f.getPath().equals(wanted) && writable(f)) {
+                    p.dir = f;
+                    p.others.remove(f);
+                    // The usual folder keeps what it holds.
+                    if (!p.locked) p.other(p.usual);
+                    p.locked = false;
+                } else p.other(f); // chosen before: its recordings stay in the list
+            }
+        }
         return l;
+    }
+
+    /** Folders that were chosen by hand, now or before. */
+    private static List<File> chosen() {
+        List<File> l = new ArrayList<>();
+        for (String s : App.me.library.prefs().getString("folders", "").split("\n")) if (!s.isEmpty()) l.add(new File(s));
+        return l;
+    }
+
+    /** Recordings go to this folder from now on. */
+    static void use(File dir, boolean chosen) {
+        List<File> l = chosen();
+        l.remove(dir);
+        l.add(0, dir);
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < l.size() && i < 30; i++) b.append(l.get(i).getPath()).append('\n');
+        android.content.SharedPreferences.Editor e = App.me.library.prefs().edit().putString("volume", dir.getPath());
+        // A usual folder is always looked at: only the others have to be remembered.
+        if (chosen) e.putString("folders", b.toString());
+        e.apply();
+    }
+
+    /** For the person: "Clé USB › Films". */
+    static String name(Place p, File f) {
+        if (p.top == null || !inside(f, p.top)) return p.label;
+        return p.label + " › " + f.getPath().substring(p.top.getPath().length() + 1).replace("/", " › ");
     }
 
     /** Largest file for this folder, or 0: see Pieces.limit(). Reads a system file. */

@@ -60,7 +60,7 @@ final class StorageCheck {
         long ours = 0;
         if (!p.locked) for (File f : p.folders()) {
             d.left.addAll(Leftovers.in(f, busy(), System.currentTimeMillis()));
-            ours += Leftovers.size(f).bytes;
+            ours += Leftovers.bytes(f);
             File[] l = f.listFiles();
             if (l != null) for (File x : l) {
                 Recording r = x.isDirectory() ? Recording.read(x) : null;
@@ -85,7 +85,7 @@ final class StorageCheck {
             Leftovers.Size s = Leftovers.size(f);
             d.hidden |= s.hidden;
             long mine = 0;
-            for (File x : p.folders()) if (x.getPath().startsWith(f.getPath() + "/")) mine += Leftovers.size(x).bytes;
+            for (File x : p.folders()) if ((x.getPath() + "/").startsWith(f.getPath() + "/")) mine += Leftovers.bytes(x);
             seen += s.bytes;
             if (s.bytes - mine > 20_000_000) l.add(new Object[] {s.bytes - mine, f.getName()});
         }

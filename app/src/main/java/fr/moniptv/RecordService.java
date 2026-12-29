@@ -308,7 +308,7 @@ public final class RecordService extends Service {
             String s = added.size() > 1 ? added.size() + " téléchargements ajoutés" : before < 0 || QUEUE.position(last.id()) == 0 ? "Téléchargement lancé" : "Ajouté à la file d'attente, " + (before > 1 ? before + " avant lui" : "1 avant lui");
             if (!connected(false)) s = "Pas de connexion : téléchargement en attente";
             String wanted = Recording.wanted();
-            say(s + (error != null ? "\n" + error : wanted.isEmpty() || wanted.equals(base.getPath()) ? "" : "\nSupport amovible absent : mémoire interne utilisée"));
+            say(s + (error != null ? "\n" + error : wanted.isEmpty() || wanted.equals(base.getPath()) ? "" : "\nDossier choisi indisponible : un autre est utilisé"));
         });
     }
 
@@ -515,7 +515,7 @@ public final class RecordService extends Service {
             return problem;
         }
         String wanted = Recording.wanted();
-        return wanted.isEmpty() || wanted.equals(base.getPath()) ? "Enregistrement lancé" : "Support amovible absent : enregistrement dans la mémoire interne";
+        return wanted.isEmpty() || wanted.equals(base.getPath()) ? "Enregistrement lancé" : "Dossier choisi indisponible : enregistrement ailleurs";
     }
 
     static void changed() {

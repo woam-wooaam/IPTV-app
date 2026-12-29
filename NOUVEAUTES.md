@@ -1,4 +1,4 @@
-- Contrôle du stockage : ce qui prend la place sur chaque clé, et les restes cachés de téléchargements, déplacements ou envois interrompus
-- Ces restes peuvent être supprimés, ou remis dans « Enregistrements » quand la vidéo est lisible
-- Tous les dossiers de Mon IPTV présents sur la clé sont maintenant lus, pas seulement le dernier utilisé
-- Une suppression refusée par la clé est signalée, au lieu de laisser la place occupée sans rien dire
+- Choix du dossier des enregistrements, sur une clé ou dans la mémoire interne, avec création d'un nouveau dossier
+- Les enregistrements déjà présents sur ce stockage peuvent suivre dans le nouveau dossier, ou rester où ils sont
+- L'écran « Enregistrements » indique le dossier utilisé et la place libre
+- Dans un dossier choisi, le nettoyage ne touche qu'aux fichiers de Mon IPTV

@@ -64,7 +64,7 @@ public final class MainActivity extends Activity {
     private static final int[] ICONS = {R.drawable.ic_tv, R.drawable.ic_movie, R.drawable.ic_playlist, R.drawable.ic_star, R.drawable.ic_record, R.drawable.ic_history, R.drawable.ic_home};
     private static final int[] ORDER = {HOME, LIVE, MOVIES, SERIES, RESUME, FAVORITES, RECORDINGS};
     private static final String NONE = "-";
-    private static final int PICK_FILE = 1, ASK_NOTIFICATIONS = 2, ASK_STORAGE = 3;
+    private static final int PICK_FILE = 1, ASK_NOTIFICATIONS = 2, ASK_STORAGE = 3, ASK_FOLDERS = 4;
 
     private Library lib;
     private int section;
@@ -146,6 +146,10 @@ public final class MainActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         visible = true;
+        if (choosing) {
+            choosing = false;
+            if (!Places.canAsk()) chooseFolder(); // back from the settings of Android
+        }
         lib.listener = this::refresh;
         RecordService.LISTENERS.add(jobsChanged);
         refresh();
@@ -563,6 +567,9 @@ public final class MainActivity extends Activity {
             StorageCheck.tidy();
             File target = Recording.target(this);
             long free = target.getUsableSpace();
+            String in = "";
+            for (Places.Place p : Places.all(this)) if (p.dir.equals(target)) in = p.chosen() ? Places.name(p, target) : p.label;
+            String where = in;
             App.UI.post(() -> {
                 if (section != RECORDINGS || isDestroyed()) return;
                 String q = Text.fold(query);
@@ -570,7 +577,7 @@ public final class MainActivity extends Activity {
                 for (Recording r : l) if (q.isEmpty() || Text.fold(r.title).contains(q)) f.add(r);
                 recordings = f;
                 adapter.notifyDataSetChanged();
-                counter.setText(Text.size(free) + " libres sur le stockage utilisé" + (Recording.wanted().isEmpty() || target.getPath().equals(Recording.wanted()) ? "" : " (support amovible absent : mémoire interne)"));
+                counter.setText(where + " · " + Text.size(free) + " libres" + (Recording.wanted().isEmpty() || target.getPath().equals(Recording.wanted()) ? "" : " (dossier choisi indisponible)"));
                 if (f.isEmpty()) say("Aucun enregistrement. Appuie longtemps sur une chaîne, ou utilise le bouton rouge pendant la lecture.", null, null, false);
                 else say(null, null, null, false);
             });
@@ -1445,6 +1452,10 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] ok) {
+        if (code == ASK_FOLDERS) {
+            if (ok.length > 0 && ok[0] == PackageManager.PERMISSION_GRANTED) chooseFolder(); else toast("Choix d'un dossier impossible sans cette autorisation.");
+            return;
+        }
         if (code != ASK_STORAGE || toExport == null) return;
         Recording r = toExport;
         toExport = null;
@@ -1603,41 +1614,102 @@ public final class MainActivity extends Activity {
     }
 
     private void storage() {
-        places("Où enregistrer ?", "Contrôler la place utilisée", this::check, p -> {
-            lib.prefs().edit().putString("volume", p.dir.getPath()).apply();
-            toast("Prochains enregistrements : " + p.label);
-            refresh();
+        places("Où enregistrer ?", (m, l) -> {
+            for (Places.Place p : l) if (p.chosen()) m.add(p.label + " : dossier habituel de Mon IPTV", () -> use(p, p.usual, false));
+            m.add("Choisir un dossier…", this::chooseFolder);
+            m.add("Contrôler la place utilisée", this::check);
+        }, p -> use(p, p.dir, p.chosen()));
+    }
+
+    private void use(Places.Place p, File dir, boolean chosen) {
+        Places.use(dir, chosen);
+        toast("Prochains enregistrements : " + (chosen ? Places.name(p, dir) : p.label));
+        refresh();
+    }
+
+    /** Set while Android's settings are open for the permission. */
+    private boolean choosing;
+
+    private void chooseFolder() {
+        if (Places.canAsk()) { unlock(() -> choosing = true); return; }
+        if (Build.VERSION.SDK_INT < 30 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {Manifest.permission.WRITE_EXTERNAL_STORAGE}, ASK_FOLDERS);
+            return;
+        }
+        App.IO.execute(() -> {
+            List<Places.Place> l = new ArrayList<>();
+            for (Places.Place p : Places.all(getApplicationContext())) if (p.top != null) l.add(p);
+            App.UI.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                Ui.Menu m = new Ui.Menu(this, "Dossier : sur quel stockage ?");
+                for (Places.Place p : l) m.add(p.label + " (" + Text.size(p.top.getUsableSpace()) + " libres)", () -> FolderPicker.show(this, p, f -> choose(p, f)));
+                m.show();
+            });
         });
     }
 
+    private void choose(Places.Place p, File f) {
+        App.IO.execute(() -> {
+            boolean ok = Places.writable(f);
+            // What is on the same drive already may follow.
+            List<Recording> there = new ArrayList<>();
+            if (ok) for (Recording r : Recording.all(getApplicationContext())) if (p.folders().contains(r.dir.getParentFile()) && !r.dir.getParentFile().equals(f) && movable(r)) there.add(r);
+            App.UI.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (!ok) { toast("Android ne laisse pas écrire dans ce dossier." + (Build.VERSION.SDK_INT < 30 && p.removable ? " Sur cette version, seul le dossier habituel de Mon IPTV est permis sur une clé." : " Le support est peut-être protégé ou abîmé.")); return; }
+                use(p, f, !f.equals(p.usual));
+                if (there.isEmpty()) return;
+                Ui.confirm(this, "Déplacer aussi les anciens ?", there.size() + (there.size() > 1 ? " enregistrements sont" : " enregistrement est") + " déjà sur ce stockage, dans un autre dossier. Tu peux aussi les laisser : ils restent dans « Enregistrements ».", "Déplacer", () -> Ui.busy(this, "Déplacement", w -> {
+                    int n = 0;
+                    for (Recording r : there) {
+                        if (w.cancelled()) break;
+                        w.say(++n + " sur " + there.size() + " : " + r.title);
+                        if (movable(r)) r.move(f, w);
+                    }
+                    return "Déplacement terminé";
+                }, s -> { toast(s); refresh(); }));
+            });
+        });
+    }
+
+    private static boolean movable(Recording r) {
+        Uri u = r.playUri();
+        return !RecordService.isActive(r.dir) && !r.paused() && !CompressService.busy(r.dir) && (u == null || !u.toString().equals(PlayerActivity.playing));
+    }
+
     /** Lets the person choose a drive that can be used now, and explains what to do for the others. */
-    private void places(String title, Ui.Pick<Places.Place> done) { places(title, null, null, done); }
+    private void places(String title, Ui.Pick<Places.Place> done) { places(title, null, done); }
 
     private void check() { StorageCheck.show(this, this::refresh, this::unlock); }
 
-    private void places(String title, String more, Runnable action, Ui.Pick<Places.Place> done) {
+    private interface More { void add(Ui.Menu m, List<Places.Place> l); }
+
+    private void places(String title, More more, Ui.Pick<Places.Place> done) {
         App.IO.execute(() -> {
             List<Places.Place> l = Places.all(getApplicationContext());
             File now = Recording.target(getApplicationContext());
             App.UI.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 Ui.Menu m = new Ui.Menu(this, title);
-                for (Places.Place p : l) m.add((p.dir.equals(now) ? "✓  " : "") + p.label + (p.locked ? " (autorisation nécessaire)" : " (" + Text.size(p.dir.getUsableSpace()) + " libres)"), () -> { if (p.locked) unlock(); else done.on(p); });
+                for (Places.Place p : l) m.add((p.dir.equals(now) ? "✓  " : "") + (p.chosen() ? Places.name(p, p.dir) : p.label) + (p.locked ? " (autorisation nécessaire)" : " (" + Text.size(p.dir.getUsableSpace()) + " libres)"), () -> { if (p.locked) unlock(); else done.on(p); });
                 if (l.size() == 1) m.add("Aucun support amovible trouvé : que faire ?", () -> new AlertDialog.Builder(this).setTitle("Clé USB, disque ou carte SD")
                         .setMessage("Branche le support, attends quelques secondes, puis rouvre ce menu.\n\nFormate-le en exFAT si tes enregistrements dépassent 4 Go. S'il n'apparaît pas, vérifie dans les réglages de stockage de l'appareil qu'il est reconnu comme stockage amovible.")
                         .setPositiveButton("Fermer", null).show());
-                if (more != null) m.add(more, action);
+                if (more != null) more.add(m, l);
                 m.show();
             });
         });
     }
 
-    private void unlock() {
+    private void unlock() { unlock(() -> { }); }
+
+    /** opened: called when the settings of Android are about to open. */
+    private void unlock(Runnable opened) {
         if (!Places.canAsk()) { toast("Android refuse l'écriture sur ce support. Vérifie qu'il n'est pas protégé, ou formate-le en exFAT."); return; }
-        Ui.confirm(this, "Autoriser le support amovible", "Android demande « l'accès à tous les fichiers » pour écrire sur ce support. Mon IPTV ne s'en sert que pour ses enregistrements, dans le dossier « Mon IPTV ». Active l'autorisation, puis reviens choisir le support.", "Ouvrir les réglages", () -> {
+        Ui.confirm(this, "Accès aux fichiers", "Android demande « l'accès à tous les fichiers » pour lire et écrire à cet endroit. Mon IPTV s'en sert pour ses enregistrements, pour te montrer les dossiers et pour le contrôle de la place. Active l'autorisation, puis reviens ici.", "Ouvrir les réglages", () -> {
             for (Intent i : new Intent[] {new Intent("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION", Uri.parse("package:" + getPackageName())), new Intent("android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION"),
                     new Intent("android.settings.APPLICATION_DETAILS_SETTINGS", Uri.parse("package:" + getPackageName()))}) {
-                try { startActivity(i); return; } catch (ActivityNotFoundException | SecurityException e) { /* next one */ }
+                try { startActivity(i); opened.run(); return; } catch (ActivityNotFoundException | SecurityException e) { /* next one */ }
             }
             toast("Réglage introuvable sur cet appareil.");
         });

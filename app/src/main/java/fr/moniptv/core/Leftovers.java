@@ -9,6 +9,8 @@ import java.util.Set;
 
 /** Finds what takes room on a drive: recordings, what interrupted work left behind, and the rest. Only reads, except delete(). */
 public final class Leftovers {
+    /** The names that this app gives to the folder of a recording. */
+    public static final java.util.regex.Pattern NAME = java.util.regex.Pattern.compile("\\d{8}-\\d{6}(-\\d{3})?");
     public static final int LOST = 0, RECEIVED = 1, TEMPORARY = 2, FRAGMENTS = 3;
     /** Work that is going on writes all the time. */
     static final long RECENT = 10 * 60_000L;
@@ -56,13 +58,32 @@ public final class Leftovers {
                 File[] r = f.listFiles();
                 if (r != null) for (File x : r) add(out, x, RECEIVED, now);
             } else if (!f.isDirectory()) {
-                if (f.getName().endsWith(".tmp")) add(out, f, TEMPORARY, now);
+                if (f.getName().matches("essai-?\\d+\\.tmp")) add(out, f, TEMPORARY, now);
             } else if (new File(f, "info.properties").exists()) {
                 for (String n : new String[] {"conversion.tmp", "compressed.part", "info.tmp"}) if (new File(f, n).exists()) add(out, new File(f, n), TEMPORARY, now);
-            } else if (f.getName().matches("\\d{8}-\\d{6}(-\\d{3})?")) add(out, f, LOST, now); // the names that this app gives, no other folder
+            } else if (NAME.matcher(f.getName()).matches() && ours(f)) add(out, f, LOST, now);
         }
         Collections.sort(out, (a, b) -> Long.compare(b.bytes, a.bytes));
         return out;
+    }
+
+    /** The person may have chosen a folder with other things in it: a folder with anything that this app does not write is left alone. */
+    private static boolean ours(File dir) {
+        File[] l = dir.listFiles();
+        if (l == null) return false;
+        for (File f : l) if (f.isDirectory() || !f.getName().matches("(video|audio|index|info|compressed|conversion|thumb)[-.].*")) return false;
+        return true;
+    }
+
+    /** Bytes of the recordings and leftovers of one folder, without what else it holds. */
+    public static long bytes(File recordings) {
+        long n = 0;
+        File[] l = recordings.listFiles();
+        if (l != null) for (File f : l) {
+            String s = f.getName();
+            if (s.equals(".reception") || s.matches("essai-?\\d+\\.tmp") || NAME.matcher(s).matches() && (new File(f, "info.properties").exists() || ours(f))) n += size(f).bytes;
+        }
+        return n;
     }
 
     private static void add(List<Item> out, File f, int kind, long now) {

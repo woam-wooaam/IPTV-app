@@ -145,6 +145,42 @@ if drive:
     left = sh("ls %s; ls %s/Photos %s/LOST.DIR" % (R, drive, drive)); print(left)
     need("seul le reste choisi est supprimé", left.count("20261") == 1 and "a.jpg" in left and "00012" in left)
     key("KEYCODE_BACK")
+# ---- A folder chosen by the person ----
+sh("pm grant %s android.permission.WRITE_EXTERNAL_STORAGE; appops set %s MANAGE_EXTERNAL_STORAGE allow" % (P, P))
+sh("am force-stop " + P); sh("am start -W -n %s/.MainActivity" % P); time.sleep(12)
+def scroll_to(t):
+    for _ in range(4):
+        if find(t): return tap(t)
+        sh("input swipe 500 900 500 300 300"); time.sleep(1)
+    return False
+top = drive or "/storage/emulated/0"
+sh("mkdir -p %s/Films/Vacances; echo a > %s/Films/travail.tmp" % (top, top))
+tap("Essai", True); time.sleep(2); scroll_to("Stockage des enregistrements"); time.sleep(4); shot("ou-enregistrer")
+tap("Choisir un dossier"); time.sleep(4); shot("quel-stockage")
+tap("Virtual" if drive else "Mémoire interne"); time.sleep(4); shot("dossiers")
+need("dossiers montrés, sans ceux du système", bool(find("Films")) and not find("LOST.DIR") and not find("Android", True))
+tap("›  Films", True); time.sleep(3); shot("dans-films")
+tap("Nouveau dossier"); time.sleep(2); sh("input text 'Mes%sIPTV'"); time.sleep(1); shot("nouveau-dossier")
+if not tap("Créer", True): key("KEYCODE_BACK"); time.sleep(1); tap("Créer", True)
+time.sleep(4); shot("dossier-cree")
+need("nouveau dossier ouvert", bool(find("Mes IPTV")))
+tap("Enregistrer dans ce dossier"); time.sleep(4); shot("choisi")
+F = top + "/Films/Mes\\ IPTV"
+if drive:
+    need("propose de déplacer l'ancien", bool(find("Déplacer aussi")))
+    tap("Déplacer", True); time.sleep(12)
+    need("ancien déplacé", "20261" in sh("ls " + F) and "20261" not in sh("ls " + R))
+tap("Accueil", True); time.sleep(3)
+edit = next((n for n in nodes() if n.get("class") == "android.widget.EditText"), None)
+if edit: search(re.sub(r" \(.*", "", film), "recherche-film")
+if tap(film, True): 
+    time.sleep(8); tap("Enregistrer"); time.sleep(25); shot("enregistre")
+made = sh("ls -l %s %s/*" % (F, F)); print(made)
+need("enregistré dans le dossier choisi", any(l.startswith("d") and time.strftime("%Y") in l and not "20261201-101010" in l for l in made.splitlines()) and "video-" in made)
+need("fichier de l'utilisateur intact", "travail.tmp" in sh("ls %s/Films" % top))
+sh("am force-stop " + P); sh("am start -W -n %s/.MainActivity --ez recordings true" % P); time.sleep(10); shot("enregistrements")
+need("les enregistrements restent visibles", bool(find("Mes IPTV")))
+tap("Accueil", True); time.sleep(2)
 sh("am force-stop " + P); sh("am start -W -n %s/.MainActivity" % P); time.sleep(15); shot("relance")
 print(sh("dumpsys meminfo %s | grep -E 'TOTAL|Java Heap|Native Heap|Graphics'" % P))
 report = own("cat files/crash.txt 2>/dev/null")
