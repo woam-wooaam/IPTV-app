@@ -146,7 +146,7 @@ if drive:
     need("seul le reste choisi est supprimé", left.count("20261") == 1 and "a.jpg" in left and "00012" in left)
     key("KEYCODE_BACK")
 # ---- A folder chosen by the person ----
-sh("pm grant %s android.permission.WRITE_EXTERNAL_STORAGE; appops set %s MANAGE_EXTERNAL_STORAGE allow" % (P, P))
+if api >= 30: sh("appops set %s MANAGE_EXTERNAL_STORAGE allow" % P)
 sh("am force-stop " + P); sh("am start -W -n %s/.MainActivity" % P); time.sleep(12)
 if api < 30: tap("Fermer", True); time.sleep(1) # the stop above is taken for a crash there
 def scroll_to(t):
@@ -157,7 +157,7 @@ def scroll_to(t):
 top = drive or "/storage/emulated/0"
 sh("mkdir -p %s/Films/Vacances; echo a > %s/Films/travail.tmp" % (top, top))
 tap("Essai", True); time.sleep(2); scroll_to("Stockage des enregistrements"); time.sleep(4); shot("ou-enregistrer")
-tap("Choisir un dossier"); time.sleep(4); shot("quel-stockage")
+tap("Choisir un dossier"); time.sleep(4); tap("Allow", True) if api < 30 else None; time.sleep(3); shot("quel-stockage")
 tap("Virtual" if drive else "Mémoire interne"); time.sleep(4); shot("dossiers")
 need("dossiers montrés, sans ceux du système", bool(find("Films")) and not find("LOST.DIR") and not find("Android", True))
 tap("›  Films", True); time.sleep(3); shot("dans-films")

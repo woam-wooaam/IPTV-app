@@ -1347,9 +1347,9 @@ public final class MainActivity extends Activity {
 
     private void export(Recording r) {
         if (r.playUri() == null) { toast("Rien à copier."); return; }
-        if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+        if (Build.VERSION.SDK_INT < 29 && !filesAllowed()) {
             toExport = r;
-            requestPermissions(new String[] {Manifest.permission.WRITE_EXTERNAL_STORAGE}, ASK_STORAGE);
+            requestPermissions(FILES, ASK_STORAGE);
             return;
         }
         Ui.busy(this, "Copie dans la galerie", p -> {
@@ -1453,13 +1453,13 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] ok) {
         if (code == ASK_FOLDERS) {
-            if (ok.length > 0 && ok[0] == PackageManager.PERMISSION_GRANTED) chooseFolder(); else toast("Choix d'un dossier impossible sans cette autorisation.");
+            if (filesAllowed()) chooseFolder(); else toast("Choix d'un dossier impossible sans cette autorisation.");
             return;
         }
         if (code != ASK_STORAGE || toExport == null) return;
         Recording r = toExport;
         toExport = null;
-        if (ok.length > 0 && ok[0] == PackageManager.PERMISSION_GRANTED) export(r); else toast("Copie impossible sans cette autorisation.");
+        if (filesAllowed()) export(r); else toast("Copie impossible sans cette autorisation.");
     }
 
     private void toast(String s) { Toast.makeText(getApplicationContext(), s, Toast.LENGTH_LONG).show(); }
@@ -1627,13 +1627,21 @@ public final class MainActivity extends Activity {
         refresh();
     }
 
+    /** Before Android 10 writing does not work without reading. */
+    private static final String[] FILES = {Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE};
+
+    private boolean filesAllowed() {
+        for (String p : FILES) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) return false;
+        return true;
+    }
+
     /** Set while Android's settings are open for the permission. */
     private boolean choosing;
 
     private void chooseFolder() {
         if (Places.canAsk()) { unlock(() -> choosing = true); return; }
-        if (Build.VERSION.SDK_INT < 30 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[] {Manifest.permission.WRITE_EXTERNAL_STORAGE}, ASK_FOLDERS);
+        if (Build.VERSION.SDK_INT < 30 && !filesAllowed()) {
+            requestPermissions(FILES, ASK_FOLDERS);
             return;
         }
         App.IO.execute(() -> {
