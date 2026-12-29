@@ -8,6 +8,7 @@ Lecteur IPTV pour téléphone Android et Android TV (Android 7 ou plus récent).
 - Identifiant et mot de passe : serveur Xtream (l'adresse seule suffit, l'app construit `get.php`) ou lien M3U protégé (HTTP Basic)
 - Classement : Direct, Films, Séries, Favoris, puis par catégorie
 - Lecture avec un lecteur externe (VLC, MX Player…)
+- Accueil par rayons (`Shelves`), versions d'un film regroupées (`Films`), recherche par titre approché, genre, année ou langue (`Search`)
 - Classement des films et séries par genre, année et langue, même quand le fournisseur ne précise rien
 - Qualité d'enregistrement réglable, et compression des enregistrements (expérimental)
 - Téléchargement d'une saison entière, avec file d'attente
@@ -17,7 +18,7 @@ Lecteur IPTV pour téléphone Android et Android TV (Android 7 ou plus récent).
 - Filtre par pays, région ou langue : `tvg-country`, `tvg-id`, `tvg-language`, catégorie (`FR FILMS`, `EU | FR | SPORT`, drapeaux), préfixe du titre, lignes de séparation, catégorie voisine, puis base publique ; section et filtres gardés au prochain lancement
 - Son Dolby (AC3, E-AC3, TrueHD), DTS et MPEG décodé dans l'application, quel que soit l'appareil
 - Vignettes : image de la liste, sinon base publique iptv-org (CC0), sinon image prise pendant la lecture ; enregistrements illustrés par une image de la vidéo
-- Fiche pour chaque film et série : résumé, affiche, casting, note, bande-annonce YouTube, épisodes par saison. Sources : TMDB (clé personnelle gratuite, à saisir dans l'application), fournisseur Xtream, Wikipédia
+- Fiche pour chaque film et série : résumé, affiche, casting, note, bande-annonce YouTube, épisodes par saison. Sources : fournisseur Xtream, Wikipédia (page exacte d'après le numéro Wikidata), TMDB si une clé personnelle est saisie
 - Cache d'images limité (300 Mo par défaut, 100 Mo ou 1 Go au choix) : les moins utilisées partent en premier
 - Lecture HLS, DASH, MPEG-TS, MP4, MKV ; choix du son et des sous-titres ; format d'image
 - Enregistrement en arrière-plan : HLS (y compris AES-128 et son séparé), MPEG-TS, MP4, MKV
@@ -80,3 +81,7 @@ Recompiler les décodeurs audio n'est utile que pour les changer : `bash native/
 - FFmpeg 4.2, non modifié, commit [84357c09ef](https://github.com/FFmpeg/FFmpeg/tree/84357c09eff91397a9429fe0a29c105d1a278557) : LGPL 2.1 (`native/COPYING.LGPLv2.1`) ; compilé avec les en-têtes bionic 731631f300
 - Fiches : TMDB (This product uses the TMDB API but is not endorsed or certified by TMDB) et Wikipédia (CC BY-SA)
 - Logos : base [iptv-org/database](https://github.com/iptv-org/database), CC0, téléchargée par l'application
+
+## Essai sur émulateurs
+
+Pousser une branche `essai/…` lance l'application sur Android 7, 11 (TV) et 14, avec une fausse liste (`tests/emulator`). Les captures arrivent sur les branches `captures/…`. Cette compilation est faite avec une clé jetable et n'est jamais publiée.

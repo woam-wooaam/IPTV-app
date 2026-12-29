@@ -34,7 +34,7 @@ def nodes():
     return []
 def find(text, exact=False):
     for n in nodes():
-        t = n.get("text", "")
+        t = n.get("text", "").replace("&apos;", "'").replace("&#39;", "'")
         if t == text or not exact and text.lower() in t.lower():
             a = list(map(int, re.findall(r"\d+", n["bounds"])))
             return ((a[0] + a[2]) // 2, (a[1] + a[3]) // 2)
@@ -77,6 +77,10 @@ if kind == "tv":
     key("KEYCODE_DPAD_CENTER"); time.sleep(6); shot("tout-voir")
     key("KEYCODE_DPAD_RIGHT", "KEYCODE_DPAD_DOWN", "KEYCODE_DPAD_DOWN", "KEYCODE_DPAD_CENTER"); time.sleep(10); shot("fiche")
     key("KEYCODE_BACK"); time.sleep(3); shot("retour")
+    need("retour à la liste", "MainActivity" in sh("dumpsys activity activities | grep -E 'ResumedActivity'"))
+    need("filtres du rayon", bool(find("Les plus connus d'abord")))
+    tap("Accueil", True); time.sleep(4); key("KEYCODE_DPAD_RIGHT", *["KEYCODE_DPAD_DOWN"] * 2, *["KEYCODE_DPAD_RIGHT"] * 4, *["KEYCODE_DPAD_LEFT"] * 5); time.sleep(2); shot("retour-au-menu")
+    need("gauche ramène au menu", any(n.get("focused") == "true" and n.get("text") == "Accueil" for n in nodes()))
 else:
     size = re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1]; w, h = map(int, size)
     for i in range(3):

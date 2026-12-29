@@ -1,2 +1,4 @@
-- Classement sans TMDB ni clé : catalogue libre de 455 000 films et séries (Wikidata), lu sur l'appareil
-- Aucun titre de ta liste n'est envoyé, et le classement prend quelques secondes au lieu de plusieurs dizaines de minutes
+- Accueil par rayons : reprendre, favoris, « Parce que tu as regardé… », sorties de l'année, comédies françaises, séries récentes et un rayon par genre
+- Versions d'un même film (4K, VF, VOSTFR…) regroupées sous une seule affiche, avec choix sur la fiche
+- Affiches et résumés manquants repris de Wikipédia, d'après le bon film et non d'après son seul titre
+- Recherche plus souple : « comédie française 2010 », « film années 90 vf », ou un titre avec une faute

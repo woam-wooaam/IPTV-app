@@ -179,6 +179,7 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < tabs.length; i++) {
             int n = i;
             tabs[i] = Ui.button(this, SECTIONS[i], ICONS[i], v -> open(n));
+            tabs[i].setId(View.generateViewId());
         }
         playlistButton = Ui.button(this, "", R.drawable.ic_settings, v -> playlists());
         countryButton = Ui.button(this, "", 0, v -> chooseCountry());
@@ -1031,10 +1032,16 @@ public final class MainActivity extends Activity {
             s.tiles.add(t);
             s.line.addView(v, Ui.margin(Ui.lp(tileWidth, -1, 0), 0, 0, dp(8), 0));
         }
-        if (s.all == null) return;
-        TextView all = Ui.button(this, "Tout voir", R.drawable.ic_next, x -> s.all.run());
-        all.setOnFocusChangeListener(follow);
-        s.line.addView(all, Ui.lp(-2, -1, 0));
+        if (s.all != null) {
+            TextView all = Ui.button(this, "Tout voir", R.drawable.ic_next, x -> s.all.run());
+            all.setOnFocusChangeListener(follow);
+            s.line.addView(all, Ui.lp(-2, -1, 0));
+        }
+        // Otherwise a remote control would jump from the end of a shelf into the hidden part of another one.
+        View last = s.line.getChildAt(s.line.getChildCount() - 1);
+        last.setId(View.generateViewId());
+        last.setNextFocusRightId(last.getId());
+        s.line.getChildAt(0).setNextFocusLeftId(tabs[HOME].getId());
     }
 
     /** Only for the posters that can be seen, and the next few. */
